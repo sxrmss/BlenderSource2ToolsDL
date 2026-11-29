@@ -1,0 +1,87 @@
+"""Operators: preview the hero's real animations on the fit skeleton (or the hero), bind pose."""
+from __future__ import annotations
+
+import bpy
+
+from ..bl import anim, groups
+from . import state
+
+
+def target_armature():
+    """The armature clips play on: the fit skeleton (the swap meshes follow it), else the hero."""
+    arm = state.fit(False)
+    if arm is None:
+        h = state.hero(False)
+        arm = groups.armature_of(h) if h is not None else None
+    if arm is None:
+        raise state.UserError("Import a hero first.")
+    return arm
+
+
+class SOURCE2_OT_refresh_clips(bpy.types.Operator):
+    """List every animation the hero has in the game"""
+    bl_idname = "source2.refresh_clips"
+    bl_label = "List animations"
+
+    def execute(self, context):
+        p = context.scene.source2
+
+        def go():
+            arm = target_armature()
+            code = anim.codename_of(arm)
+            clips = anim.list_clips(code, anim.workspace_of(arm))
+            p.clips.clear()
+            for c in clips:
+                p.clips.add().clip = c.name
+            if not clips:
+                raise state.UserError("No animations found for %s (is the Deadlock folder set?)." % code)
+            return "%d animations" % len(clips)
+        return state.run(self, "Animations", go)
+
+
+class SOURCE2_OT_play_clip(bpy.types.Operator):
+    """Load the selected animation onto the skeleton and play it"""
+    bl_idname = "source2.play_clip"
+    bl_label = "Load & play"
+
+    play: bpy.props.BoolProperty(default=True)
+
+    def execute(self, context):
+        p = context.scene.source2
+
+        def go():
+            if not (0 <= p.clip_index < len(p.clips)):
+                raise state.UserError("Pick an animation in the list.")
+            name = p.clips[p.clip_index].clip
+            arm = target_armature()
+            with state.progress("Animation") as pr:
+                _anim, stats = anim.load_and_apply(arm, name, mode=p.anim_mode, codename=anim.codename_of(arm),
+                                                   workspace=anim.workspace_of(arm), progress=pr)
+            context.scene.frame_set(context.scene.frame_start)
+            if self.play and not bpy.app.background and not context.screen.is_animation_playing:
+                bpy.ops.screen.animation_play()
+            skipped = stats.get("skipped") or []
+            return "%s: %d frames on %d bones%s" % (name, stats.get("frames", 0), stats.get("animated", 0),
+                                                    (", %d clip bones not in the skeleton" % len(skipped))
+                                                    if skipped else "")
+        return state.run(self, "Play animation", go)
+
+
+class SOURCE2_OT_bind_pose(bpy.types.Operator):
+    """Stop the animation and put the skeleton back in its starting (bind) pose"""
+    bl_idname = "source2.bind_pose"
+    bl_label = "Bind pose"
+
+    def execute(self, context):
+        def go():
+            if context.screen is not None and context.screen.is_animation_playing:
+                bpy.ops.screen.animation_cancel(restore_frame=True)
+            n = 0
+            for _label, arm, _kind in anim.find_skeletons():
+                anim.go_to_bind(arm)
+                n += 1
+            return "%d skeleton(s) back in the bind pose" % n
+        return state.run(self, "Bind pose", go)
+
+
+CLASSES = (SOURCE2_OT_refresh_clips, SOURCE2_OT_play_clip, SOURCE2_OT_bind_pose)

@@ -14,7 +14,7 @@ license = ["SPDX:GPL-3.0-or-later"]
 platforms = ["windows-x64"]
 
 [permissions]
-files = "Read Deadlock game files, import and export models, write mods to the Deadlock folder"
+files = "Read Deadlock files, import models, install mods into Deadlock"
 network = "Check GitHub for new versions of the add-on"
 
 [build]

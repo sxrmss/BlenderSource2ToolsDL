@@ -1,0 +1,174 @@
+"""UI state: one ``Scene.source2`` property group (options, lists shown in the sidebar) and the settings fields,
+which read and write the add-on's settings file directly."""
+from __future__ import annotations
+
+import bpy
+from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty,
+                       PointerProperty, StringProperty)
+
+from . import state
+
+SETTING_KEYS = (("deadlock_root", "Deadlock folder", "DIR_PATH"),
+                ("cs2_root", "CS2 folder (Workshop Tools)", "DIR_PATH"),
+                ("source2viewer", "Source2Viewer-CLI", "FILE_PATH"),
+                ("workspace", "Workspace folder", "DIR_PATH"))
+
+
+def _setting_prop(key, label, subtype):
+    def get(_self):
+        return str(state.settings().get(key) or "")
+
+    def set_(_self, value):
+        st = state.settings()
+        st.set(key, bpy.path.abspath(value) if value else "")
+        st.save()
+    return StringProperty(name=label, subtype=subtype, get=get, set=set_)
+
+
+def _update_check_get(_self):
+    return bool(state.settings().get("update_check", True))
+
+
+def _update_check_set(_self, value):
+    st = state.settings()
+    st.set("update_check", bool(value))
+    st.save()
+
+
+class S2HeroItem(bpy.types.PropertyGroup):
+    code: StringProperty()
+    display: StringProperty()
+
+
+class S2MeshRow(bpy.types.PropertyGroup):
+    mesh: StringProperty()
+    file: StringProperty()
+    replace: BoolProperty(name="Replace", default=True)
+
+
+class S2Clip(bpy.types.PropertyGroup):
+    clip: StringProperty()
+
+
+class S2Issue(bpy.types.PropertyGroup):
+    severity: StringProperty()
+    message: StringProperty()
+    items: StringProperty()          # JSON list of things to select
+
+
+class S2Mod(bpy.types.PropertyGroup):
+    pak: StringProperty()
+    mod: StringProperty()
+
+
+class S2SceneProps(bpy.types.PropertyGroup):
+    # settings (stored in the settings file, not the .blend)
+    deadlock_root: _setting_prop(*SETTING_KEYS[0])
+    cs2_root: _setting_prop(*SETTING_KEYS[1])
+    source2viewer: _setting_prop(*SETTING_KEYS[2])
+    workspace: _setting_prop(*SETTING_KEYS[3])
+    update_check: BoolProperty(name="Check for updates when Blender starts", get=_update_check_get,
+                               set=_update_check_set)
+    # hero
+    hero_filter: StringProperty(name="Search", description="Filter heroes by name", options={"TEXTEDIT_UPDATE"})
+    heroes: CollectionProperty(type=S2HeroItem)
+    hero_index: IntProperty(default=-1)
+    # model
+    import_fit: BoolProperty(name="Fit to the hero", default=True,
+                             description="Turn, size and place the model like the hero (recommended)")
+    # fit / bind
+    fit_scale: BoolProperty(name="Scale model to the hero", default=True,
+                            description="FIT also scales the model to the hero's proportions")
+    bind_method: EnumProperty(name="Weights", default="retarget", items=(
+        ("retarget", "Model's own weights", "Carry over the weights your model came with (best start)"),
+        ("hero_transfer", "Copy from the hero", "Borrow the weights from the hero's body"),
+        ("auto", "Blender auto-weights", "Let Blender compute weights from scratch")))
+    match_proportions: BoolProperty(name="Match the hero's bone lengths", default=True,
+                                    description="Parts stay joined in game (the model takes the hero's limb lengths)")
+    mirror_dir: EnumProperty(name="Mirror", default="L->R", items=(("L->R", "Left to right", ""),
+                                                                    ("R->L", "Right to left", "")))
+    prune_threshold: FloatProperty(name="Prune below", default=0.02, min=0.0, max=0.5)
+    smooth_strength: FloatProperty(name="Smooth strength", default=0.5, min=0.0, max=1.0)
+    # animation
+    clip_filter: StringProperty(name="Search", options={"TEXTEDIT_UPDATE"})
+    clips: CollectionProperty(type=S2Clip)
+    clip_index: IntProperty(default=-1)
+    anim_mode: EnumProperty(name="Mode", default="game", items=(
+        ("game", "Game-accurate", "Exactly what you'll see in Deadlock"),
+        ("rotation", "Rotation only", "Keeps your model's proportions (spot weight problems)")))
+    # checks
+    issues: CollectionProperty(type=S2Issue)
+    issue_index: IntProperty(default=-1)
+    # build
+    mod_name: StringProperty(name="Mod name")
+    mesh_rows: CollectionProperty(type=S2MeshRow)
+    part_index: IntProperty(default=-1)
+    install: BoolProperty(name="Install into Deadlock", default=True)
+    mods: CollectionProperty(type=S2Mod)
+    mod_index: IntProperty(default=-1)
+
+
+def _mat_get(key, default):
+    def get(self):
+        from ..bl import materials_export as me
+        v = me.get_s2_settings(self.id_data).get(key)
+        return default if v is None else v
+    return get
+
+
+def _mat_set(key):
+    def set_(self, value):
+        from ..bl import materials_export as me
+        me.set_s2_setting(self.id_data, key, value)
+    return set_
+
+
+def _alpha_get(self):
+    from ..bl import materials_export as me
+    v = me.get_s2_settings(self.id_data).get("s2_alpha_test")
+    return 0 if v is None else (1 if v else 2)
+
+
+def _alpha_set(self, value):
+    from ..bl import materials_export as me
+    me.set_s2_setting(self.id_data, "s2_alpha_test", None if value == 0 else value == 1)
+
+
+class S2MaterialProps(bpy.types.PropertyGroup):
+    """Deadlock look of one material (stored as ``s2_*`` custom properties, read by Build)."""
+    transparency: EnumProperty(name="Transparency", get=_alpha_get, set=_alpha_set, items=(
+        ("AUTO", "Automatic", "Cut-out when the colour texture has see-through parts", 0),
+        ("ON", "Cut-out", "Alpha test on (hair, lace...)", 1),
+        ("OFF", "Off", "Always solid", 2)))
+    double_sided: BoolProperty(name="Double-sided", get=_mat_get("s2_double_sided", False),
+                               set=_mat_set("s2_double_sided"))
+    roughness: FloatProperty(name="Roughness", min=0.0, max=1.0, get=_mat_get("s2_roughness", 0.75),
+                             set=_mat_set("s2_roughness"), description="Lower = shinier")
+    metalness: FloatProperty(name="Metal", min=0.0, max=1.0, get=_mat_get("s2_metalness", 0.0),
+                             set=_mat_set("s2_metalness"))
+    outline_tint: bpy.props.FloatVectorProperty(name="Outline colour", subtype="COLOR", size=3, min=0.0, max=1.0,
+                                                get=_mat_get("s2_outline_tint", (0.05, 0.03, 0.05)),
+                                                set=_mat_set("s2_outline_tint"))
+    outline_strength: FloatProperty(name="Outline strength", min=0.0, max=1.0,
+                                    get=_mat_get("s2_outline_strength", 0.85), set=_mat_set("s2_outline_strength"))
+    rim_light: FloatProperty(name="Rim light", min=0.0, max=1.0, get=_mat_get("s2_rim_light", 0.15),
+                             set=_mat_set("s2_rim_light"))
+    self_illum: StringProperty(name="Glow mask", subtype="FILE_PATH", get=_mat_get("s2_self_illum", ""),
+                               set=_mat_set("s2_self_illum"), description="Image of the parts that glow")
+
+
+CLASSES = (S2HeroItem, S2MeshRow, S2Clip, S2Issue, S2Mod, S2SceneProps, S2MaterialProps)
+
+
+def register():
+    for c in CLASSES:
+        bpy.utils.register_class(c)
+    bpy.types.Scene.source2 = PointerProperty(type=S2SceneProps)
+    bpy.types.Material.source2 = PointerProperty(type=S2MaterialProps)
+
+
+def unregister():
+    del bpy.types.Material.source2
+    del bpy.types.Scene.source2
+    for c in reversed(CLASSES):
+        bpy.utils.unregister_class(c)
