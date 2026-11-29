@@ -1,0 +1,197 @@
+# Source2 Tools for Blender
+
+Make Deadlock model swaps without leaving Blender.
+
+Bring in a hero, drop your own model next to it, fit the skeleton, sort out the weights, watch it run through the
+hero's real animations, then hit **Build**. The mod lands straight in your Deadlock folder, ready to play.
+
+Everything lives in one sidebar tab: **3D Viewport → N → Source2**.
+
+---
+
+## What you need
+
+- **Blender 5.2 LTS** (or newer)
+- **Deadlock** from Steam
+- **Counter-Strike 2 Workshop Tools**. They're free: in Steam go to *Library → Tools*, find *Counter-Strike 2 Workshop Tools* and install it.
+  Deadlock doesn't come with the tool that turns your model into game files, so we borrow the one from CS2.
+
+That's it. Everything else is included in the download.
+
+## Installing
+
+1. Download `Source2Tools_Blender_v….zip` from the [latest release](https://github.com/sxrmss/deadlock_blender/releases/latest). Don't unzip it.
+2. In Blender: **Edit → Preferences → Get Extensions → ⌄ (top right) → Install from Disk…** and pick the zip.
+3. Open the sidebar in the 3D Viewport (**N**) and click the **Source2** tab.
+
+To remove it: **Edit → Preferences → Add-ons**, find *Source2 Tools for Deadlock*, **⌄ → Uninstall**.
+
+### Updates
+
+The add-on keeps itself up to date. Once a day, when Blender starts, it quietly checks for a new version. If there
+is one, it asks: **Update now**, see what's new, or skip that version. After updating, restart Blender.
+
+Want to check yourself? **Source2 tab → Settings → Check for updates**. To turn the daily check off, untick
+*Check for updates when Blender starts* in the same place.
+
+---
+
+## Tutorial: your first model swap
+
+The sidebar panels are in the order you'll use them, top to bottom. Hover any button for a tip.
+
+### First time only: Settings
+
+Open **Settings** and click **Auto-detect**. It finds Deadlock and the CS2 tools on its own. If a field stays
+empty, click the folder icon and point it at the folder yourself. Settings are saved straight away.
+
+### 1. Hero
+
+Click the refresh button to list every hero, type a name to filter, pick one and click **Import hero**. The first
+time takes a minute while it pulls the hero out of the game files. After that it's instant.
+
+Want to see the hero with their real colours? Click the texture button next to **Import hero**.
+
+The hero is here as a reference: their size, their pose and their skeleton. You won't change the hero itself.
+
+### 2. Your model
+
+Click **Import model** and pick your model. It takes **`.fbx`**, **`.obj`**, **`.glb` / `.gltf`**, **`.blend`**,
+Garry's Mod / Source models (**`.mdl`**, with their textures), **`.smd`** and **`.dmx`**.
+
+It sorts out the annoying stuff for you:
+
+- **Any rig works.** Blender (`upper_arm.L`), Mixamo (`LeftArm`), Source (`ValveBiped`) or short names like `armu.l`: it
+  figures out which bone is the hip, spine, arms, legs, head, ears and tail.
+- **Missing textures get found.** Downloaded files often point at someone else's computer. It looks for the
+  texture next to the model instead.
+- **Props come along.** Loose pieces like a staff or a hat get attached to the nearest bone so they move with the model.
+- **Any size, any direction.** A model that's huge, tiny, below the floor or facing backwards gets fixed automatically.
+  Even rigs with left and right mixed up in the bone names get spotted (it checks which way the shoes point).
+
+Already have the model in your file? Select its meshes and click **Use selected meshes as the model**.
+
+By default your model gets turned to face the same way as the hero and scaled to the hero's height. Its shape
+isn't touched, only its overall size. Untick *Fit to the hero* to keep it exactly as it is.
+
+> **Why match the size?** In game, the joints move to wherever the hero's animations put them. If your model is
+> much bigger or smaller than the hero, it stretches at the joints. Same size = clean animations.
+
+### 3. Fit the skeleton
+
+Click **FIT**. A copy of the hero's skeleton (`<hero>_fit`) gets placed inside your model: hips in the hips, elbows
+in the elbows, and so on. Your model stays exactly as it is. The skeleton is what moves to fit it.
+
+Then check the bones and nudge any that are off:
+
+- **SNAP**: make a fit bone active, then select some vertices of your model in Edit Mode (say, around the elbow)
+  and click SNAP. The bone jumps to the middle of those vertices.
+- **L > R / R > L**: fixed one arm? Copy it to the other side.
+- **RESET**: put the active bone back where FIT placed it (all bones when none is active).
+- **XRAY**: see the bones through the model.
+- **HIDE**: hides the extra helper bones so you only see the main ones.
+
+> Move bones, but don't rename, delete or re-parent them. The game needs every bone, with the same names.
+> **VALID** warns you if something's off.
+
+### 4. Weights
+
+Pick how to weight your model, then click **BIND**:
+
+- **Model's own weights** (default): if your model came with a skeleton, its weights are carried over. Usually the best start.
+- **Copy from the hero**: borrows the weights from the hero's body.
+- **Blender auto-weights**: let Blender work them out from scratch.
+
+**BIND also gives your model the hero's limb lengths** (untick *Match the hero's bone lengths* to turn it off). In
+Deadlock every joint sits where the hero's own animations put it, so if your model's arms are longer than the
+hero's, the forearm would end up floating away from the upper arm. BIND stretches or shortens each part along its
+bone so everything stays joined. Your model ends up with the hero's proportions: that's the price of using the
+hero's animations.
+
+**Your own weapon.** Got a staff, sword or wand? Select it after BIND and click *Use selected as weapon*. It goes
+where the hero's weapon goes (in their hand, with their weapon effects), and Build replaces the hero's weapon with
+it. In the bind pose it sits at the hero's feet; the animations put it in the hand.
+
+Then clean up (they work on the active mesh: the selected vertices in Edit / Weight Paint mode, else all of them):
+
+| Button | Does |
+|---|---|
+| **REB** | Make the current pose the new bind pose, keeping the weights. |
+| **PAINT** | Switches to Weight Paint mode. |
+| **MIR** | Mirror weights from one side to the other. |
+| **SMTH** | Smooth the weights. |
+| **PRUN** | Remove tiny leftover weights. The game allows max 4 bones per vertex, and this keeps you under that. |
+| **HAM** | Fix odd vertices using their neighbours. |
+| **COPY / PASTE** | Copy weights from some vertices and paste them onto others. |
+
+### 5. Animations
+
+Click refresh to list every animation the hero has in the game (often 300 or more), search for one (`run`, `idle`,
+`melee`, `ability`…), pick it and click **Load & play**. The first time a clip is used it's pulled from the game.
+
+- **Game-accurate** shows exactly what you'll see in Deadlock. Use this one to check your weights.
+- **Rotation only** keeps your model's own proportions, which is handy for spotting weight problems in isolation.
+
+When you're done, click **POSE** to snap back to the starting pose.
+
+### 6. Check & UVs
+
+- **VALID** catches the stuff that would break the mod: missing or renamed bones, too many bones on a vertex,
+  missing UVs or materials, and so on. Pick a line and click **Select** to see exactly where it is.
+- **UV CHECK** lists UV and texture problems: missing UVs, squashed or flipped UVs, overlaps, missing textures.
+- **UV Editor**, **Snapshot** (saves the UV layout as PNGs to paint over) and **Checker** (a checker pattern so
+  stretched UVs jump out; click again to turn it off).
+
+Warnings are things to look at, not always things to fix.
+
+**How each material looks in Deadlock** is set in **Properties → Material → Source2**: transparency (cut-outs for
+hair, lace…), double-sided, roughness, metal, outline colour and strength, rim light and a glow mask. Each Blender
+material becomes one in-game material, using the image plugged into its **Base Color** (and a normal map if you have one).
+
+### 7. Build and play
+
+1. Give your mod a name.
+2. Click refresh to list the hero's parts and tick the ones to replace: usually the body, clothes and heads. Leave
+   ability props unticked so the hero keeps them. The weapon is ticked for you when you gave the model its own
+   weapon, otherwise the hero keeps theirs.
+3. Leave **Install into Deadlock** ticked.
+4. Click **BUILD**.
+
+It handles all the boring stuff: textures, materials, the model, and packing it into a mod file in your Deadlock
+addons folder. The hero keeps all their animations, abilities, hitboxes and effects.
+
+Start Deadlock, pick the hero, and there's your model.
+
+**Installed mods** lists the mods in your Deadlock folder and removes the ones made with Source2 Tools. It never
+touches or overwrites anyone else's mods.
+
+> **First build, heads-up:** Deadlock needs a small setting to load mods. If you already use a mod manager it's
+> done already. If not, Build sets it up for you (and keeps a backup).
+
+---
+
+## Tips
+
+- **Size matters.** Keep your model close to the hero's height (the default import does this for you).
+- **Check elbows and knees first.** Most problems show up there. Play a run and a melee clip in **Animations**.
+- **Max 4 bones per vertex.** **PRUN** sorts it out, and Build does it for you anyway.
+- **Something went wrong?** Read the message at the bottom of the window. The full details are in
+  *Window → Toggle System Console*, so copy that when asking for help.
+
+## Known limitations
+
+- Some animations are "layers" that sit on top of others in game. In the preview they play on their own, so they can look a bit odd.
+- Auto-weights are only a starting point. Expect to paint a bit.
+- Your model takes on the hero's limb lengths (see Weights). Pick a hero whose build is close to your model's for the best look.
+- Windows only (the game tools are Windows programs).
+
+## For developers
+
+- `source2_tools/core` is shared with the Maya plug-in and copied in with `python tools/sync_core.py` (don't edit it here).
+- Tests: `python -m pytest -q` (core) and `python tools/blender_tests.py` (inside Blender, background).
+  `S2_SLOW=1` adds a full build through Valve's compiler.
+- Release: bump the version in `source2_tools/core/__init__.py` and `source2_tools/blender_manifest.toml`, then
+  `python tools/build_release.py --publish --notes "..."`.
+
+Source2Viewer-CLI (MIT) is bundled for extracting heroes and animations. The add-on is GPL-3.0-or-later, as
+Blender extensions require.
