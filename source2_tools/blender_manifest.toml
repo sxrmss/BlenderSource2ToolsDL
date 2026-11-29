@@ -1,0 +1,21 @@
+schema_version = "1.0.0"
+
+id = "source2_tools"
+version = "1.0.0"
+name = "Source2 Tools for Deadlock"
+tagline = "Make Deadlock model swaps and build mods inside Blender"
+maintainer = "DAKA"
+type = "add-on"
+website = "https://github.com/sxrmss/deadlock_blender"
+tags = ["Import-Export", "Rigging", "Game Engine"]
+
+blender_version_min = "5.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+platforms = ["windows-x64"]
+
+[permissions]
+files = "Read Deadlock game files, import and export models, write mods to the Deadlock folder"
+network = "Check GitHub for new versions of the add-on"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "/.git/", "*.zip"]
