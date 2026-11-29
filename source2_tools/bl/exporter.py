@@ -17,13 +17,15 @@ class ExportError(RuntimeError):
     pass
 
 
-def collect_skeleton(arm_obj):
-    """(scene.Skeleton, [Blender bone names aligned with the bones])."""
+def collect_skeleton(arm_obj, world=False):
+    """(scene.Skeleton, [Blender bone names aligned with the bones]).  ``world``: include the armature object's
+    transform (scale-free frames, so a x0.01 rig from another app lands at its real size)."""
     skel = S.Skeleton()
+    obj_m = arm_obj.matrix_world if world else Matrix.Identity(4)
     bones = rig.parent_first(list(arm_obj.data.bones))
     index, frames, names, used = {}, {}, [], set()
     for b in bones:
-        f = convert.no_scale(rig.frame_of(b))
+        f = convert.no_scale(obj_m @ rig.frame_of(b))
         frames[b.name] = f
         par = b.parent.name if b.parent is not None else None
         local = frames[par].inverted() @ f if par else f
@@ -48,7 +50,10 @@ def material_info(mat):
 
 def export_mesh(obj, scene, bone_index, arm_obj, opts, warnings):
     me = obj.data
-    to_space = (arm_obj.matrix_world.inverted() if arm_obj is not None else Matrix.Identity(4)) @ obj.matrix_world
+    if opts.get("world") or arm_obj is None:
+        to_space = obj.matrix_world
+    else:
+        to_space = arm_obj.matrix_world.inverted() @ obj.matrix_world
     rot = to_space.to_3x3().inverted().transposed()
     positions = [convert.pos_to_source(to_space @ v.co) for v in me.vertices]
     me.calc_loop_triangles()
@@ -114,7 +119,10 @@ def export_mesh(obj, scene, bone_index, arm_obj, opts, warnings):
 
 
 def export_scene(meshes, armature=None, options=None):
-    """scene.Scene from mesh objects (and the armature deforming them).  ``scene.warnings`` lists problems."""
+    """scene.Scene from mesh objects (and the armature deforming them).  ``scene.warnings`` lists problems.
+
+    Options: ``world`` (export in world space instead of armature space), ``max_influences`` (4),
+    ``min_weight`` (1e-4)."""
     opts = dict(options or {})
     meshes = [m for m in meshes if m.type == "MESH"]
     if not meshes:
@@ -129,7 +137,7 @@ def export_scene(meshes, armature=None, options=None):
     warnings = []
     bone_index = {}
     if arm is not None:
-        scene.skeleton, names = collect_skeleton(arm)
+        scene.skeleton, names = collect_skeleton(arm, world=bool(opts.get("world")))
         bone_index = {n: i for i, n in enumerate(names)}
     for m in meshes:
         scene.meshes.append(export_mesh(m, scene, bone_index, arm, opts, warnings))
