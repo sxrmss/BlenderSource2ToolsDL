@@ -185,13 +185,5 @@ touches or overwrites anyone else's mods.
 - Your model takes on the hero's limb lengths (see Weights). Pick a hero whose build is close to your model's for the best look.
 - Windows only (the game tools are Windows programs).
 
-## For developers
-
-- `source2_tools/core` is shared with the Maya plug-in and copied in with `python tools/sync_core.py` (don't edit it here).
-- Tests: `python -m pytest -q` (core) and `python tools/blender_tests.py` (inside Blender, background).
-  `S2_SLOW=1` adds a full build through Valve's compiler.
-- Release: bump the version in `source2_tools/core/__init__.py` and `source2_tools/blender_manifest.toml`, then
-  `python tools/build_release.py --publish --notes "..."`.
-
 Source2Viewer-CLI (MIT) is bundled for extracting heroes and animations. The add-on is GPL-3.0-or-later, as
 Blender extensions require.
