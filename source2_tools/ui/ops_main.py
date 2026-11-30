@@ -168,7 +168,7 @@ class SOURCE2_OT_import_model(bpy.types.Operator, ImportHelper):
             hero = state.hero()
             with state.progress("Import model") as pr:
                 res = hw.import_custom_model(self.filepath, hero, state.DEFAULT_MAP, fit=p.import_fit,
-                                             log=state.log_to(self), progress=pr)
+                                              log=state.log_to(self), progress=pr, omit_outline=p.omit_outline)
             if not p.mod_name:
                 p.mod_name = os.path.splitext(os.path.basename(self.filepath))[0]
             return "Imported %s (%d meshes)" % (res["group"].name, len(res["meshes"]))

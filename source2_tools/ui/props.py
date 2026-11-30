@@ -76,6 +76,8 @@ class S2SceneProps(bpy.types.PropertyGroup):
     # model
     import_fit: BoolProperty(name="Fit to the hero", default=True,
                              description="Turn, size and place the model like the hero (recommended)")
+    omit_outline: BoolProperty(name="Omit outline shell", default=False,
+                               description="Skip faces assigned to materials named OL or Outline during import")
     # fit / bind
     fit_scale: BoolProperty(name="Scale model to the hero", default=True,
                             description="FIT also scales the model to the hero's proportions")

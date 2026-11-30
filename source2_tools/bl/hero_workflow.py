@@ -351,7 +351,7 @@ def _load_bone_map(name_or_map):
 
 
 def import_custom_model(path, hero_col, bone_map_name="valvebiped_to_deadlock", fit=True, log=None,
-                        progress=None, rotate_z=None, name=None):
+                        progress=None, rotate_z=None, name=None, omit_outline=False):
     """Load a model, convert its textures, turn / size / place it like the hero and import it as
     ``<model>_custom``.  Returns dict(group, armature, meshes, fit, scene)."""
     info = _require_info(hero_col)
@@ -386,6 +386,23 @@ def import_custom_model(path, hero_col, bone_map_name="valvebiped_to_deadlock", 
     _step(progress, 0.6, "Creating Blender objects")
     res = importer.import_scene(scene, {"name": "%s_custom" % stem, "kind": "custom", "textures": True,
                                         "normal_maps": True})
+    if omit_outline:
+        import bmesh
+        outline_materials = {mat for mat, src in zip(res["materials"], scene.materials)
+                             if src.name.casefold() in {"ol", "outline"}}
+        for obj in res["meshes"]:
+            slots = {i for i, slot in enumerate(obj.material_slots) if slot.material in outline_materials}
+            if not slots:
+                continue
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(obj.data)
+                faces = [f for f in bm.faces if f.material_index in slots]
+                bmesh.ops.delete(bm, geom=faces, context="FACES")
+                bm.to_mesh(obj.data)
+                _say(log, "%s: omitted %d outline faces" % (obj.name, len(faces)))
+            finally:
+                bm.free()
     for i, mat in enumerate(res["materials"]):
         fl = flags.get(i)
         if not fl:
@@ -722,7 +739,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         mod_id = "%s_%s" % (code, slug)
         addons = paths.deadlock_addons_dir(dl)
         pak_name = package.find_installed(dl, mod_id) or package.pick_pak_name(
-            addons, st.get("pak_name") or "pak03_dir.vpk")
+            addons, st.get("pak_name") or "pak03_dir.vpk", vmdl_rel + "_c" if install else "")
         res.vpk = package.build_vpk(ship, os.path.join(mod_dir, pak_name), mod_name=mod_id)
         say("VPK %s (%d files, %d bytes)" % (res.vpk, len(ship), os.path.getsize(res.vpk)))
         if install:

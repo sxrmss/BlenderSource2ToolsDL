@@ -50,6 +50,21 @@ def test_short_blender_names_fbx_escaped():
     assert G.count_core(m) >= 14
 
 
+def test_numbered_spine_with_face_as_head():
+    rig = skel([
+        ("spine", None, (0, 0, 40)),
+        ("thigh.L", "spine", (0, 4, 40)), ("thigh.R", "spine", (0, -4, 40)),
+        ("spine.001", "spine", (0, 0, 45)), ("spine.002", "spine.001", (0, 0, 50)),
+        ("spine.003", "spine.002", (0, 0, 55)), ("shoulder.L", "spine.003", (0, 4, 62)),
+        ("spine.004", "spine.003", (0, 0, 62)), ("face", "spine.004", (0, 0, 66)),
+        ("Eye.L", "face", (0, 2, 68)), ("Eye.R", "face", (0, -2, 68)),
+    ])
+    mapping = G.guess_bone_map(rig, HERO)
+    assert mapping["face"] == "head" and mapping["spine.004"] == "neck_0"
+    spine = [mapping["spine.%03d" % n] for n in (1, 2, 3)]
+    assert spine == sorted(set(spine)) and all(b.startswith("spine_") for b in spine)
+
+
 def test_mixamo_names():
     s = skel([
         ("mixamorig:Hips", None, (0, 0, 40)),

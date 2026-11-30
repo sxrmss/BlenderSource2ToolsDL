@@ -261,6 +261,19 @@ def test_real_gameinfo_is_patched_readonly():
     assert package.check_addons_searchpath(DEADLOCK)
 
 
+def test_install_slot_precedes_competing_model(tmp_path):
+    model = "models/heroes/test.vmdl_c"
+    source = tmp_path / "model.bin"
+    source.write_bytes(b"model")
+    package.build_vpk({model: str(source)}, str(tmp_path / "pak03_dir.vpk"))
+    (tmp_path / "local-abc_pak01_dir.vpk").touch()
+    assert package.pick_pak_name(str(tmp_path), model_path=model) == "pak02_dir.vpk"
+    assert package.pick_pak_name(str(tmp_path), model_path="another.vmdl_c") == "pak04_dir.vpk"
+    (tmp_path / "pak02_dir.vpk").touch()
+    with pytest.raises(package.PackageError, match="already replaces"):
+        package.pick_pak_name(str(tmp_path), model_path=model)
+
+
 def test_pak_names_and_uninstall_guard(tmp_path):
     addons = tmp_path / "game" / "citadel" / "addons"
     addons.mkdir(parents=True)

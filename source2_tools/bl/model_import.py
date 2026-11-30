@@ -8,7 +8,7 @@ removed again:
   from the folders next to the model;
 * meshes without a skin (props like a staff or a hat) are bound rigidly to the nearest bone of the model's
   skeleton (or to the bone they are parented to), so they follow it;
-* Blender's ``.001`` name suffixes are dropped and bone names are cleaned like the other importers do.
+* object and material suffixes are cleaned while numbered bone chains keep their original names.
 """
 from __future__ import annotations
 
@@ -67,6 +67,19 @@ def find_image(name, model_path):
             if os.path.splitext(fl)[0] == stem and fl.endswith(_IMAGE_EXTS):
                 hits.append(os.path.join(dirpath, f))
     return hits[0] if hits else ""
+
+
+def _sidecar_color(material, model_path):
+    """Use an unambiguous, material-named albedo when a file has no color image."""
+    prefix = material.casefold()
+    stems = {prefix + suffix for suffix in ("_base_color", "_basecolor", "_albedo", "_diffuse")}
+    hits = set()
+    for folder in set(_search_dirs(model_path)):
+        for entry in os.scandir(folder):
+            stem, ext = os.path.splitext(entry.name.casefold())
+            if stem in stems and ext in _IMAGE_EXTS and entry.is_file():
+                hits.add(os.path.normcase(entry.path))
+    return hits.pop() if len(hits) == 1 else ""
 
 
 def image_path(img):
@@ -277,8 +290,13 @@ def load_scene(path, log=None, tex_cache=None) -> S.Scene:
                     p = _unpack(img, unpack_dir)
                 if p and os.path.isfile(p):
                     mat.textures[role] = p
+            if "color" not in mat.textures:
+                sidecar = _sidecar_color(base, path)
+                if sidecar:
+                    mat.textures["color"] = sidecar
+                    _say(log, "%s: linked color texture %s" % (name, sidecar))
         for b in scene.skeleton.bones:
-            b.name = bonemap_guess.clean_name(strip_suffix(b.name))
+            b.name = bonemap_guess.clean_name(b.name)
         for m in scene.meshes:
             m.name = strip_suffix(m.name)
         for w in getattr(scene, "warnings", []) or []:

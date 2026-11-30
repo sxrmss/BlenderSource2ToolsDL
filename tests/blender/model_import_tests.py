@@ -47,6 +47,8 @@ def _make_model(folder):
     hips.head, hips.tail = (0, 0, 100), (0, 0, 150)
     head = arm.edit_bones.new("head")
     head.head, head.tail, head.parent = (0, 0, 150), (0, 0, 180), hips
+    detail = arm.edit_bones.new("spine.001")
+    detail.head, detail.tail, detail.parent = (0, 0, 120), (0, 0, 140), hips
     hand = arm.edit_bones.new("hand.R")
     hand.head, hand.tail, hand.parent = (-60, 0, 140), (-80, 0, 140), hips
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -94,7 +96,7 @@ class ModelImportTests(unittest.TestCase):
         msgs = []
         sc = model_import.load_scene(path, log=msgs.append)
         names = [b.name for b in sc.skeleton.bones]
-        self.assertEqual(sorted(names), sorted(["spine", "head", "hand.R"]))
+        self.assertEqual(sorted(names), sorted(["spine", "spine.001", "head", "hand.R"]))
         hand = sc.skeleton.world_transforms()[names.index("hand.R")][0]
         spine = sc.skeleton.world_transforms()[names.index("spine")][0]
         self.assertAlmostEqual(spine[2], 100 / 2.54, delta=0.5)     # x0.01 object scale kept: 1 m up = 39 in
@@ -120,6 +122,17 @@ class ModelImportTests(unittest.TestCase):
         top = max(p[2] for p in sc.meshes[0].positions)
         self.assertAlmostEqual(top, 1.0 / 0.0254, delta=0.1)
         self.assertFalse(bpy.data.objects)
+
+    def test_material_sidecar_requires_unique_color(self):
+        tex = os.path.join(self.tmp, "textures")
+        src = os.path.join(self.tmp, "source", "model.fbx")
+        os.makedirs(os.path.dirname(src))
+        os.makedirs(tex)
+        color = os.path.join(tex, "Body_Base_color.png")
+        _png(color)
+        self.assertTrue(os.path.samefile(model_import._sidecar_color("Body", src), color))
+        _png(os.path.join(tex, "Body_diffuse.png"))
+        self.assertFalse(model_import._sidecar_color("Body", src))
 
     def test_unknown_extension(self):
         with self.assertRaises(ValueError):

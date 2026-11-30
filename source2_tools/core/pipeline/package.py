@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -164,14 +165,28 @@ def used_pak_numbers(addons_dir: str) -> List[int]:
     return sorted(nums)
 
 
-def pick_pak_name(addons_dir: str, preferred: str = "pak03_dir.vpk") -> str:
-    """``preferred`` if its number is unused, else the lowest unused number above it (then below)."""
+def pick_pak_name(addons_dir: str, preferred: str = "pak03_dir.vpk", model_path: str = "") -> str:
+    """Pick a free slot, ahead of any mounted package replacing the requested model."""
     m = _PAK_RE.search(preferred)
     start = int(m.group(1)) if m else 3
     used = set(used_pak_numbers(addons_dir))
-    for n in list(range(start, 100)) + list(range(1, start)):
+    limit = 100
+    if model_path and os.path.isdir(addons_dir):
+        for name in sorted(os.listdir(addons_dir)):
+            if not _PLAIN_PAK_RE.fullmatch(name):
+                continue
+            try:
+                if model_path in vpk.VpkReader(os.path.join(addons_dir, name)):
+                    limit = int(name[3:5])
+                    break
+            except (OSError, vpk.VpkError, struct.error, ValueError):
+                continue
+    for n in list(range(start, limit)) + list(range(1, min(start, limit))):
         if n not in used:
             return "pak%02d_dir.vpk" % n
+    if limit < 100:
+        raise PackageError("No free slot before pak%02d_dir.vpk, which already replaces %s. "
+                           "Adjust the load order in your mod manager." % (limit, model_path))
     raise PackageError("no free pakNN slot in " + addons_dir)
 
 

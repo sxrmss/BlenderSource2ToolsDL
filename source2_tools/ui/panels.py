@@ -133,6 +133,7 @@ class SOURCE2_PT_model(_Panel, bpy.types.Panel):
         p = _p(context)
         col = self.layout.column()
         col.prop(p, "import_fit")
+        col.prop(p, "omit_outline")
         row = col.row()
         row.scale_y = 1.3
         row.operator("source2.import_model", icon="FILE_3D")

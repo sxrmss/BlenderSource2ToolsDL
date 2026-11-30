@@ -229,6 +229,12 @@ def guess_bone_map(skel: S.Skeleton, hero_names: Iterable[str]) -> Dict[str, str
     # --- spine / neck: joints between pelvis and head, matched to the hero's spine by height
     idx = {h: i for i, h in out.items()}
     head = idx.get("head")
+    if head is None:
+        # Some humanoid rigs name the head "face" and parent eyes directly to it.
+        candidates = [i for i in range(n) if _tokens(skel.bones[i].name)[1] == ["face"]
+                      and any(info[c][1] and info[c][1][0] == "eye" for c in children[i])]
+        if len(candidates) == 1 and put(candidates[0], "head"):
+            head = candidates[0]
     if pelvis is not None and head is not None:
         path = []
         p = skel.bones[head].parent
@@ -238,6 +244,9 @@ def guess_bone_map(skel: S.Skeleton, hero_names: Iterable[str]) -> Dict[str, str
         path.reverse()
         if p == pelvis and path:
             necks = [i for i in path if info[i][1] and info[i][1][0] == "neck"]
+            if not necks and len(path) >= 2 and any(
+                    out.get(c, "").startswith("clavicle_") for c in children[path[-2]]):
+                necks = [path[-1]]
             spines = [i for i in path if i not in necks]
             hneck = sorted(h for h in hero if re.match(r"^neck_\d+$", h))
             for i, h in zip(necks, hneck):
