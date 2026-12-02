@@ -6,3 +6,4 @@ assets/
 tools/Source2Viewer-CLI/
 source2_tools/bin/
 *.blend1
+docs/
