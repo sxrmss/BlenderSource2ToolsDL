@@ -29,7 +29,7 @@ import re
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-from . import convert, groups, rig
+from . import convert, groups, physics, rig
 
 PROP_ANIM = "s2_anim_name"       # on the armature object: name of the baked clip
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
@@ -192,6 +192,45 @@ def _write_curve(bag, path, index, group, times, vals):
     return fc
 
 
+def _hair_preview(bone, parent_poses, fps):
+    """Swing toward an inertial tip in armature space, keeping the authored joint length and twist."""
+    links = [c for c in bone.children if c.get(physics.PROP_CHAIN) == bone.get(physics.PROP_CHAIN)
+             and c.get(physics.PROP_SIM)]
+    local = bone.parent.matrix_local.inverted() @ bone.matrix_local
+    bases, poses = [], []
+    tip = velocity = None
+    if links:
+        # A joint can only have one rotation. Aim along its longest simulated branch.
+        child = max(links, key=lambda c: (c.head_local - bone.head_local).length_squared)
+        end = bone.matrix_local.inverted() @ child.head_local
+    for parent in parent_poses:
+        frame = parent @ local
+        basis = Matrix.Identity(4)
+        if links and end.length > 1e-6:
+            target = frame @ end
+            if tip is None:
+                tip, velocity = target.copy(), Vector((0, 0, 0))
+            else:
+                # Analytical critically damped spring, stable across clip frame rates.
+                dt = 1.0 / fps
+                rate = 32.0
+                decay = math.exp(-rate * dt)
+                delta = tip - target
+                impulse = velocity + rate * delta
+                tip = target + (delta + impulse * dt) * decay
+                velocity = (velocity - rate * impulse * dt) * decay
+                direction = frame.inverted() @ tip
+                if direction.length > 1e-6:
+                    swing = end.rotation_difference(direction)
+                    angle = swing.angle
+                    if angle > 0.3:
+                        swing = Quaternion(swing.axis, 0.3)
+                    basis = swing.to_matrix().to_4x4()
+        poses.append(frame @ basis)
+        bases.append(basis)
+    return poses, bases
+
+
 def apply_animation(anim, arm_obj, mode="game", strip_root_motion=False, start_frame=1, set_range=True,
                     set_fps=True, root_bone_names=("root_motion",), progress=None):
     """Bake ``anim`` onto ``arm_obj``.  Returns ``{bones, animated, keys, frames, skipped}``.
@@ -297,6 +336,10 @@ def apply_animation(anim, arm_obj, mode="game", strip_root_motion=False, start_f
             progress(0.5 + 0.4 * n / float(max(total, 1)), "Posing bones %d/%d" % (n, total))
         loc = locals_[b.name]
         par = b.parent
+        if (par is not None and b.name not in by_bone and b.get(physics.PROP_EXTRA)
+                and b.get(physics.PROP_KIND) == "hair" and b.get(physics.PROP_CHAIN)):
+            pose_m[b.name], basis[b.name] = _hair_preview(b, pose_m[par.name], anim.fps or 30.0)
+            continue
         r_inv = rest_mat[b.name].inverted()
         off = offset[b.name]
         ms, bs = [], []

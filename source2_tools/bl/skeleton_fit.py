@@ -34,6 +34,7 @@ ATTR_MODEL_SCALE = "s2_model_scale"
 FIT_SUFFIX = "_fit"
 ORIGIN_EPS = 0.01          # metres: joints this close to the origin are world-origin helpers (they stay put)
 SNAP_EPS = 0.005           # metres: root-level joints this close to a mapped joint follow it
+AIM_EPS = 0.01             # metres: a mapped child this close to its parent gives no direction to aim at
 BIND_METHODS = ("retarget", "hero_transfer", "auto")
 __all__ = ["FitError", "BIND_METHODS", "create_fit_skeleton", "find_fit", "find_fit_root", "hero_group_of",
            "hero_codename", "ordered_joints", "default_worlds", "default_local", "compute_model_scale",
@@ -385,6 +386,11 @@ def auto_fit(fit_arm, custom_arm, bone_map, scale_model=None):
         if j not in mapped:
             continue
         aim = _pick_aim(j, mapped, D, children, s2)
+        # a child sitting on this joint gives no direction: aim further down that branch
+        hops = 0
+        while aim is not None and (F[aim] - F[j]).length < AIM_EPS and hops < 8:
+            aim = _pick_aim(aim, mapped, D, children, s2)
+            hops += 1
         if aim is not None and (F[aim] - F[j]).length > 1e-8 and (D[aim] - D[j]).length > 1e-8:
             frame[j] = (_arc(D[aim] - D[j], F[aim] - F[j]), (F[aim] - F[j]).length / (D[aim] - D[j]).length)
             continue
@@ -635,17 +641,40 @@ def fit_report(fit_arm, bone_map=None, source_arm=None, min_dist=1e-5):
 
 
 def validate_fit_skeleton(fit_arm, hero_col):
-    """Errors (list of str) when the fit skeleton differs from the hero's: missing / renamed / extra / reparented
-    bones or a different bone order (the exported skeleton must equal the hero's)."""
+    """Errors (list of str) when the fit skeleton differs from the hero's: missing / renamed / reparented bones
+    or a different bone order (the hero's bones must be exported exactly as the hero has them).
+
+    Added bones are fine when they are marked as such (``s2_extra``, what the physics tools make), hang from a
+    hero bone and have a Source-safe name: nothing animates them, so the game leaves them to the cloth solver.
+    """
+    from . import physics
     hero_arm = groups.armature_of(hero_col) if not isinstance(hero_col, bpy.types.Object) else hero_col
     hb = rig.parent_first(list(hero_arm.data.bones))
-    fb = rig.parent_first(list(fit_arm.data.bones))
+    allb = rig.parent_first(list(fit_arm.data.bones))
     hnames = [rig.s2_name(b) for b in hb]
+    hs = set(hnames)
+    extra = [b for b in allb if physics.is_extra(b) and rig.s2_name(b) not in hs]
+    extra_names = {b.name for b in extra}
+    fb = [b for b in allb if b.name not in extra_names]
     fnames = [rig.s2_name(b) for b in fb]
-    hs, fs = set(hnames), set(fnames)
+    fs = set(fnames)
     errs = ["Fit skeleton: hero bone '%s' is missing or renamed." % n for n in hnames if n not in fs]
     errs += ["Fit skeleton: bone '%s' does not exist in the hero (renamed or extra)." % n for n in fnames
              if n not in hs]
+    seen = set(n.lower() for n in hnames)
+    for b in extra:
+        nm = rig.s2_name(b)
+        if b.parent is None:
+            errs.append("Fit skeleton: added bone '%s' has no parent (it must hang from a hero bone)." % nm)
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", nm):
+            errs.append("Fit skeleton: added bone '%s' needs a plain name (letters, digits, _)." % nm)
+        if nm.lower() in seen:
+            errs.append("Fit skeleton: two bones are called '%s'." % nm)
+        seen.add(nm.lower())
+    for b in fb:
+        if b.parent is not None and b.parent.name in extra_names:
+            errs.append("Fit skeleton: hero bone '%s' is parented to the added bone '%s'." % (
+                rig.s2_name(b), rig.s2_name(b.parent)))
     if errs:
         return errs
     hpar = {rig.s2_name(b): (rig.s2_name(b.parent) if b.parent is not None else None) for b in hb}
@@ -868,12 +897,15 @@ def match_hero_proportions(meshes, fit_arm):
         raise FitError("no meshes bound to %s to reshape: bind the model first" % fit_arm.name)
     fw = rest_frames(fit_arm)
     bones = fit_arm.data.bones
+    # added bones have no hero length to match
+    extra = {j for j in joints if bones[j].get("s2_extra")}
     # target pose: the fitted orientations with the hero's local translations (what the game does at runtime)
     tw = {}
     for j in joints:
         p = par[j]
         local = fw[p].inverted() @ fw[j] if p is not None else fw[j].copy()
-        local.translation = default_local(bones[j]).translation
+        if j not in extra:
+            local.translation = default_local(bones[j]).translation
         tw[j] = tw[p] @ local if p is not None else local
 
     recs = {m.name: skin_tools.read_weights(m) for m in objs}
@@ -883,9 +915,10 @@ def match_hero_proportions(meshes, fit_arm):
             weighted.update(g for g, w in d.items() if w > 1e-4)
     F = {j: fw[j].translation.copy() for j in joints}
     seg = {}           # joint -> (inverse fit frame, local end now, local end after)
+    aimable = weighted - extra
     for j in joints:
         inv = fw[j].inverted()
-        e = _pick_aim(j, weighted, F, children, s2) if j in weighted else None
+        e = _pick_aim(j, aimable, F, children, s2) if j in aimable else None
         if e is None:
             seg[j] = (inv, None, None)
             continue
@@ -910,6 +943,18 @@ def match_hero_proportions(meshes, fit_arm):
         return tw[j] @ lp + shift.get(j, zero) * (1.0 - k)
 
     for j in joints:
+        if j in extra:
+            # an added bone follows the part it hangs from
+            p = par[j]
+            if p in extra:
+                tw[j] = tw[p] @ (fw[p].inverted() @ fw[j])
+                continue
+            a = p
+            while a is not None and a not in weighted:
+                a = par[a]
+            if a is not None:
+                tw[j].translation = _carry(a, F[j])
+            continue
         if j not in weighted:
             continue
         a = par[j]

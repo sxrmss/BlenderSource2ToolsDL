@@ -25,6 +25,7 @@ import tempfile
 from typing import Callable, Dict, Iterable, List, Optional
 
 from . import paths
+from .decompile import find_hero_vmdl
 from ._run import ToolError, run_tool
 
 __all__ = ["ClipInfo", "anims_dir", "list_clips", "export_clips", "load_clip", "clip_cache_path", "ToolError"]
@@ -59,17 +60,12 @@ def _safe(name):
 
 
 def clip_cache_path(codename, clip_name, workspace_root):
-    return os.path.join(anims_dir(codename, workspace_root), _safe(clip_name) + ".glb")
+    # Earlier exports contain raw additive deltas and cannot be played as local poses.
+    return os.path.join(anims_dir(codename, workspace_root), "composed", _safe(clip_name) + ".glb")
 
 
 def _decompiled_vmdl(code, workspace_root):
-    base = os.path.join(workspace_root, code, "decompiled", "models")
-    if not os.path.isdir(base):
-        return ""
-    for dp, _dn, fns in os.walk(base):
-        if code + ".vmdl" in fns and os.path.basename(dp) == code:
-            return os.path.join(dp, code + ".vmdl")
-    return ""
+    return find_hero_vmdl(os.path.join(workspace_root, code, "decompiled"), code)
 
 
 def model_path(codename, workspace_root, deadlock_root=None):
@@ -114,7 +110,8 @@ def list_clips(codename, workspace_root, deadlock_root=None, refresh=False) -> L
     if not refresh and os.path.isfile(cache):
         try:
             with open(cache, "r", encoding="utf-8") as f:
-                return [ClipInfo(**c) for c in json.load(f)]
+                return [ClipInfo(**c) for c in json.load(f)
+                        if not (c["kind"] == "nm" and ".vnmclip+" in c["name"])]
         except (OSError, ValueError, TypeError):
             pass
     dl = deadlock_root or paths.Settings().deadlock_root()
@@ -125,7 +122,7 @@ def list_clips(codename, workspace_root, deadlock_root=None, refresh=False) -> L
         from ..formats import vpk
         r = vpk.VpkReader(paths.deadlock_pak01(dl))
         for p in r.list(folder):
-            if p.endswith(".vnmclip_c") and "/" not in p[len(folder):]:
+            if p.endswith(".vnmclip_c") and "/" not in p[len(folder):] and ".vnmclip+" not in p:
                 stem = p[len(folder):-len(".vnmclip_c")]
                 clips.append(ClipInfo(stem, "nm", stem, folder + stem))
     for n in _dmx_anim_names(code, workspace_root):
@@ -171,6 +168,7 @@ def export_clips(codename, names: Iterable[str], workspace_root, deadlock_root=N
         if info is None:
             raise ToolError("Unknown clip %r for %s" % (nm, code))
         target = clip_cache_path(code, info.name, workspace_root)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
         if os.path.isfile(target) and not force:
             out[info.name] = target
             continue
@@ -181,7 +179,7 @@ def export_clips(codename, names: Iterable[str], workspace_root, deadlock_root=N
         tmp = tempfile.mkdtemp(prefix="s2anim_")
         try:
             cmd = [exe, "-i", paths.deadlock_pak01(dl), "-f", mp, "--gltf_export_format", "glb",
-                   "--gltf_animation_list", info.export_name, "--gltf_keep_all_keyframes",
+                   "--gltf_animation_list", info.export_name, "--gltf_keep_all_keyframes", "--gltf_compose_additive",
                    "--gltf_mesh_list", "none_", "-q", "-o", tmp]
             _rc, text = run_tool(cmd, cwd=tmp, timeout=timeout)
             glb = ""

@@ -51,10 +51,16 @@ def find_image(name, model_path):
     """Find ``name`` (a file name) near the model: its folder, ./textures, ../textures, then a shallow walk."""
     low = name.lower()
     stem = os.path.splitext(low)[0]
+    nearby = set()
     for d in _search_dirs(model_path):
         for f in os.listdir(d):
             if f.lower() == low:
                 return os.path.join(d, f)
+            base, ext = os.path.splitext(f.lower())
+            if base == low and ext in _IMAGE_EXTS and os.path.isfile(os.path.join(d, f)):
+                nearby.add(os.path.normcase(os.path.join(d, f)))
+    if nearby:
+        return nearby.pop() if len(nearby) == 1 else ""
     root = os.path.dirname(os.path.dirname(os.path.abspath(model_path)))
     hits = []
     for dirpath, dirs, files in os.walk(root):
@@ -64,9 +70,11 @@ def find_image(name, model_path):
             fl = f.lower()
             if fl == low:
                 return os.path.join(dirpath, f)
-            if os.path.splitext(fl)[0] == stem and fl.endswith(_IMAGE_EXTS):
+            if os.path.splitext(fl)[0] in (stem, low) and fl.endswith(_IMAGE_EXTS):
                 hits.append(os.path.join(dirpath, f))
-    return hits[0] if hits else ""
+    converted = [p for p in hits if os.path.splitext(os.path.basename(p).lower())[0] == low]
+    candidates = converted or hits
+    return candidates[0] if len(candidates) == 1 else ""
 
 
 def _sidecar_color(material, model_path):

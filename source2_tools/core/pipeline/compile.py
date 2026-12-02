@@ -26,7 +26,8 @@ from . import paths, vmdl as vmdl_mod
 from ._run import ToolError, run_tool
 
 ADDON_PREFIX = "dlblend_"
-_SUMMARY = re.compile(r"(OK|ERROR):\s*(\d+)\s+compiled,\s*(\d+)\s+failed(?:,\s*(\d+)\s+skipped)?")
+# a "WARNING:" summary is a successful compile that printed warnings
+_SUMMARY = re.compile(r"(OK|WARNING|ERROR):\s*(\d+)\s+compiled,\s*(\d+)\s+failed(?:,\s*(\d+)\s+skipped)?")
 _VMAT_REF = re.compile(rb"[A-Za-z0-9_\-./]+\.vmat\b")
 _SHADER_KEY = re.compile(r'^\s*"shader"\s+"([^"]+)"', re.M)
 _TEX_KEY = re.compile(r'^\s*"Texture[A-Za-z0-9_]*"\s+"([^"]+)"', re.M)
@@ -173,7 +174,7 @@ def parse_output(text: str, res: CompileResult) -> None:
     if m:
         res.compiled, res.failed = int(m.group(2)), int(m.group(3))
         res.skipped = int(m.group(4) or 0)
-        res.ok = m.group(1) == "OK" and res.failed == 0
+        res.ok = m.group(1) in ("OK", "WARNING") and res.failed == 0
     hits = []
     for line in text.splitlines():
         s = line.strip()

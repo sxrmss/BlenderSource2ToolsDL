@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import bpy
 
-from . import ops_anim, ops_check, ops_main, ops_rig, panels, props, update
+from . import ops_anim, ops_check, ops_main, ops_physics, ops_rig, panels, props, update
 
-_MODULES = (ops_main, ops_rig, ops_check, ops_anim, panels)
+_MODULES = (ops_main, ops_rig, ops_physics, ops_check, ops_anim, panels)
 
 
 def register():

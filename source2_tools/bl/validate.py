@@ -160,6 +160,8 @@ def validate_meshes(meshes=None, hero_skeleton=None, max_influences=4, selection
             for bn in infl:
                 b = bones[bn]
                 nm = rig.s2_name(b)
+                if b.get("s2_extra"):            # physics bone added to the hero skeleton (bl.physics)
+                    continue
                 if nm.lower() not in hero_names and b.name.lower() not in hero_names:
                     missing.append(nm)
             if missing:

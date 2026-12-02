@@ -4,7 +4,7 @@ from __future__ import annotations
 import bpy
 from bpy.props import EnumProperty
 
-from ..bl import display, groups, hero_workflow as hw, skeleton_fit as sf, skin_tools
+from ..bl import display, groups, hero_workflow as hw, physics, skeleton_fit as sf, skin_tools
 from . import state
 
 
@@ -47,6 +47,10 @@ class SOURCE2_OT_fit(bpy.types.Operator):
                     r = sf.auto_fit(fit_arm, carm, bm, scale_model=cust if p.fit_scale else None)
                     msg = "Fitted: %d bones placed on your model, %d placed around them (model scale x%.3f)" % (
                         r["mapped"], r["unmapped"], r.get("scale") or 1.0)
+                    if p.keep_physics:
+                        ph = hw.add_physics(cust, hero, fit_arm, log=state.log_to(self))
+                        if ph["chains"]:
+                            msg += ", %d hair / cloth chains kept" % len(ph["chains"])
                 else:
                     msg = "Your model has no skeleton: place the joints by hand (SNAP)."
             else:
@@ -166,6 +170,8 @@ class SOURCE2_OT_bind(bpy.types.Operator):
                 groups.copy_hero_info(hero, cust)
             meshes = groups.meshes_of(cust)
             bm = hw.bone_map_for(cust, hero, state.DEFAULT_MAP)
+            if p.loose_hands:
+                bm = hw.without_fingers(bm)
             with state.progress("Bind"):
                 res = sf.bind_to_fit(meshes, fit_arm, p.bind_method, bm, hero)
             if not res["meshes"]:
@@ -174,6 +180,8 @@ class SOURCE2_OT_bind(bpy.types.Operator):
             col = hw._finish_swap(res["meshes"], hw.hero_info(hero), cust, hero, p.mod_name or name or None, True,
                                   state.log_to(self))
             msg = "Bound %d mesh(es) (%s)" % (len(res["meshes"]), res["method"])
+            if p.smooth_cloth and physics.extra_bones(fit_arm):
+                physics.smooth_weights(fit_arm, groups.meshes_of(col), iterations=p.smooth_cloth)
             if p.match_proportions:
                 moved = sf.match_hero_proportions(groups.meshes_of(col), fit_arm)
                 msg += ", %d bones set to the hero's lengths" % moved

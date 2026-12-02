@@ -17,6 +17,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from . import groups, importer, rig
+from ..core.bonemap_guess import mmd_deform_source
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "data", "bonemaps")
 __all__ = ["list_bone_maps", "load_bone_map", "save_bone_map", "hierarchy", "read_weights", "write_weights",
@@ -366,6 +367,10 @@ def resolve_joint_map(src_names, bone_map, dst_arm, src_arm=None):
             return memo[n]
         d = direct(n)
         if d is None:
+            canonical = mmd_deform_source(n)
+            if canonical != n:
+                d = direct(canonical)
+        if d is None:
             fallbacks.append(n)
             b = src_bones.get(n) if src_arm is not None else None
             d = resolve(b.parent.name) if b is not None and b.parent is not None else dst_root
@@ -514,6 +519,37 @@ def smooth_weights(obj=None, vertex_ids=None, iterations=1, strength=0.5, max_in
         cur = nxt
     write_weights(obj, [_prune_vertex(list(cur[v].items()), max_influences, 1e-4) for v in vertex_ids], vertex_ids)
     return len(vertex_ids)
+
+
+def delete_bone_faces(meshes, arm_obj, bones, with_children=True):
+    """Delete the faces whose every vertex is skinned mostly to one of ``bones`` (a hand hidden in a sleeve, a
+    head under a helmet...).  ``with_children``: the hero bones below them count too (never added physics
+    bones: a cuff hanging from the hand stays).  Returns the number of faces."""
+    names = set(bones)
+    if with_children:
+        for n in list(names):
+            b = arm_obj.data.bones.get(n)
+            if b is not None:
+                names.update(c.name for c in b.children_recursive if not c.get("s2_extra"))
+    removed = 0
+    for m in meshes:
+        gi = {g.index: g.name for g in m.vertex_groups}
+        own = set()
+        for v in m.data.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            if best is not None and gi.get(best.group) in names:
+                own.add(v.index)
+        if not own:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(m.data)
+        faces = [f for f in bm.faces if all(v.index in own for v in f.verts)]
+        removed += len(faces)
+        bmesh.ops.delete(bm, geom=faces, context="FACES")
+        bm.to_mesh(m.data)
+        bm.free()
+        m.data.update()
+    return removed
 
 
 _CLIPBOARD = {}

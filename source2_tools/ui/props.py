@@ -6,8 +6,10 @@ import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty,
                        PointerProperty, StringProperty)
 
+from ..core import physics as _phys
 from . import state
 
+_PHYS_KINDS = tuple((k, _phys.KIND_LABELS[k], "") for k in _phys.KINDS)
 SETTING_KEYS = (("deadlock_root", "Deadlock folder", "DIR_PATH"),
                 ("cs2_root", "CS2 folder (Workshop Tools)", "DIR_PATH"),
                 ("source2viewer", "Source2Viewer-CLI", "FILE_PATH"),
@@ -85,8 +87,31 @@ class S2SceneProps(bpy.types.PropertyGroup):
         ("retarget", "Model's own weights", "Carry over the weights your model came with (best start)"),
         ("hero_transfer", "Copy from the hero", "Borrow the weights from the hero's body"),
         ("auto", "Blender auto-weights", "Let Blender compute weights from scratch")))
-    match_proportions: BoolProperty(name="Match the hero's bone lengths", default=True,
-                                    description="Parts stay joined in game (the model takes the hero's limb lengths)")
+    match_proportions: BoolProperty(name="Match the hero's bone lengths", default=False,
+                                    description="Reshape the model to the hero's limb lengths. Off: the model keeps "
+                                                "its own shape and only the skeleton is fitted")
+    keep_physics: BoolProperty(name="Keep hair & cloth bones (physics)", default=True,
+                               description="FIT keeps your model's own hair, skirt, coat and jiggle bones as extra "
+                                           "bones; Build turns them into Deadlock cloth chains")
+    keep_shape: BoolProperty(name="Keep the model's proportions", default=True,
+                             description="In game the model keeps its own bone lengths and only follows the hero's "
+                                         "rotations. Off: it takes the hero's bone lengths (necks, limbs stretch)")
+    jiggle_mode: EnumProperty(name="Jiggle", default="chain", items=(
+        ("chain", "Cloth chain", "Soft-body bones swing as short cloth chains (works like Deadlock's own heroes)"),
+        ("jiggle", "Jiggle bone", "Soft-body bones use ModelDoc jiggle bones")))
+    phys_stiffness: FloatProperty(name="Stiffness", default=1.0, min=0.2, max=3.0,
+                                  description="How strongly hair and cloth hold their shape (1 = default)")
+    smooth_cloth: IntProperty(name="Smooth cloth weights", default=2, min=0, max=8,
+                              description="BIND blends the weights of skirts, coats and sleeves between their "
+                                          "chains this many times, so they bend as one surface (0 = off)")
+    cloth_collision: BoolProperty(name="Skirt & coat collide with the legs", default=True,
+                                  description="Build fits collision capsules to your model's legs (they replace "
+                                              "the hero's own cloth capsules)")
+    phys_kind: EnumProperty(name="Kind", default="hair", items=_PHYS_KINDS)
+    phys_count: IntProperty(name="Bones", default=3, min=1, max=12, description="Bones in a new chain")
+    loose_hands: BoolProperty(name="Loose hands", default=False,
+                              description="Fingers follow the hand instead of the hero's finger animation "
+                                          "(for hands hidden in long sleeves, mittens...)")
     mirror_dir: EnumProperty(name="Mirror", default="L->R", items=(("L->R", "Left to right", ""),
                                                                     ("R->L", "Right to left", "")))
     prune_threshold: FloatProperty(name="Prune below", default=0.02, min=0.0, max=0.5)

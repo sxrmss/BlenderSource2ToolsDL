@@ -192,9 +192,18 @@ def test_list_clips_cache_roundtrip(tmp_path):
     d = anim_export.anims_dir("hero_necro", ws)
     os.makedirs(d)
     rows = [{"name": "run_n", "kind": "nm", "export_name": "run_n", "gltf_name": "models/x/clips/run_n"},
+            {"name": "fire.vnmclip+non_additive", "kind": "nm", "export_name": "", "gltf_name": ""},
             {"name": "dmx/idle", "kind": "dmx", "export_name": "idle", "gltf_name": "idle"}]
     with open(os.path.join(d, "clips.json"), "w") as f:
         json.dump(rows, f)
     got = anim_export.list_clips("necro", ws)
     assert [c.name for c in got] == ["run_n", "dmx/idle"]
-    assert anim_export.clip_cache_path("necro", "dmx/idle", ws).endswith(os.path.join("necro", "anims", "dmx_idle.glb"))
+    assert anim_export.clip_cache_path("necro", "dmx/idle", ws).endswith(
+        os.path.join("necro", "anims", "composed", "dmx_idle.glb"))
+
+
+def test_versioned_hero_folder(tmp_path):
+    base = tmp_path / "archer/decompiled/models/staging/archer_v3"
+    base.mkdir(parents=True)
+    (base / "archer.vmdl").touch()
+    assert anim_export.model_path("archer", str(tmp_path)) == "models/staging/archer_v3/archer.vmdl_c"

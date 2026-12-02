@@ -50,10 +50,11 @@ class RegisterTests(_Base):
             for c in m.CLASSES:
                 self.assertTrue(hasattr(bpy.types, c.__name__), c.__name__)
         p = bpy.context.scene.source2
-        self.assertTrue(p.import_fit and p.match_proportions)
+        self.assertTrue(p.import_fit and p.keep_physics and p.keep_shape)
+        self.assertFalse(p.match_proportions or p.loose_hands)
         self.assertEqual(p.bind_method, "retarget")
         self.assertIn("SOURCE2_PT_build", dir(bpy.types))
-        self.assertEqual(len(panels.CLASSES), 16)
+        self.assertEqual(len(panels.CLASSES), 17)
 
     def test_settings_fields_write_the_settings_file(self):
         p = bpy.context.scene.source2

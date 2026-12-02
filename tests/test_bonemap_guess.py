@@ -139,6 +139,14 @@ def test_only_hero_bones_and_clean_name():
     assert G.clean_name("ns:armuFBXASC046l") == "ns:armu.l"
 
 
+def test_mmd_deform_leg_alone_or_alongside_motion_bone():
+    rows = [("下半身", None, (0, 0, 40)), ("左足Ｄ", "下半身", (0, 4, 38))]
+    assert G.guess_bone_map(skel(rows), HERO)["左足Ｄ"] == "leg_upper_L"
+    rows.append(("左足", "下半身", (0, 4, 38)))
+    assert G.guess_bone_map(skel(rows), HERO)["左足"] == "leg_upper_L"
+    assert G.mmd_deform_source("右足先ＥＸ") == "右つま先"
+
+
 def test_helper_bones_are_never_body_parts():
     s = skel([
         ("pelvis", None, (0, 0, 40)),

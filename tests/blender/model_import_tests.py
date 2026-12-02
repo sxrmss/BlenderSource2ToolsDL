@@ -80,6 +80,15 @@ def _make_model(folder):
 
 
 class ModelImportTests(unittest.TestCase):
+    def test_converted_texture_requires_a_unique_match(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = os.path.join(folder, "model.fbx")
+            png = os.path.join(folder, "body.tga.png")
+            open(png, "wb").close()
+            self.assertEqual(os.path.normcase(model_import.find_image("body.tga", src)), os.path.normcase(png))
+            open(os.path.join(folder, "body.tga.jpg"), "wb").close()
+            self.assertEqual(model_import.find_image("body.tga", src), "")
+
     def setUp(self):
         reset()
         self.tmp = tempfile.mkdtemp(prefix="s2_fbx_")

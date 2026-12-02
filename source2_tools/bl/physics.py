@@ -1,0 +1,534 @@
+"""Physics bones in Blender: the model's hair / cloth / jiggle chains added to the fit skeleton.
+
+    chains, rigid = detect(custom_arm, fit_arm, bone_map, meshes)   # what the model's own rig offers
+    extra = add_to_fit(fit_arm, custom_arm, chains, bone_map)       # new bones, {custom bone: fit bone}
+    bind_to_fit(meshes, fit_arm, "retarget", {**bone_map, **extra}) # their weights are kept
+    ...
+    write_vmdl(doc, fit_arm, meshes)                                # ClothChain / JiggleBone nodes at Build
+
+The hero's own bones are never touched: physics bones are EXTRA bones appended to the fit skeleton, each hanging
+from a hero bone.  Nothing animates them; Deadlock's cloth solver moves them at runtime.
+
+Everything about a chain is stored on its bones, so chains survive saving, renaming and hand edits and Build reads
+them back from the armature:
+
+    s2_extra       1 on every bone that is not a hero bone
+    s2_phys_chain  chain name (the same on every joint of the chain)
+    s2_phys_kind   "hair" / "skirt" / "coat" / "ribbon" / "tail" / "accessory" / "cloth" / "breast"
+    s2_phys_sim    1 = simulated particle, 0 = the pinned chain root
+    s2_phys_end    1 = unweighted end joint (gives the last bone something to aim at)
+    s2_phys_src    name of the bone in the custom rig it came from
+"""
+from __future__ import annotations
+
+import bpy
+from mathutils import Matrix, Vector
+
+from ..core import physics as P
+from ..core import scene as S
+from . import convert, exporter, groups, rig, skin_tools
+
+PROP_EXTRA = "s2_extra"
+PROP_CHAIN = "s2_phys_chain"
+PROP_KIND = "s2_phys_kind"
+PROP_SIM = "s2_phys_sim"
+PROP_END = "s2_phys_end"
+PROP_SRC = "s2_phys_src"
+PROP_STIFF = "s2_phys_stiffness"      # on the armature object: {kind: multiplier} as JSON (optional)
+PROP_DEFAULT = "s2_default"           # same key as skeleton_fit.PROP_DEFAULT (no import cycle)
+CAPSULE_BONES = ("leg_upper_L", "leg_upper_R", "leg_lower_L", "leg_lower_R")
+JIGGLE_MODES = ("chain", "jiggle")
+
+__all__ = ["detect", "add_to_fit", "smooth_weights", "chains_of", "is_extra", "extra_bones", "hero_bones", "remove_chains",
+           "tag_chain", "untag", "add_chain", "body_capsules", "write_vmdl", "summary", "PROP_EXTRA", "PROP_CHAIN",
+           "PROP_KIND", "PROP_SIM", "PROP_END"]
+
+
+class PhysicsError(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------------- queries
+def is_extra(bone) -> bool:
+    return bool(bone.get(PROP_EXTRA))
+
+
+def extra_bones(arm):
+    return [b for b in arm.data.bones if is_extra(b)]
+
+
+def hero_bones(arm):
+    return [b for b in arm.data.bones if not is_extra(b)]
+
+
+def _bone_weights(meshes, arm):
+    """{bone name: summed weight} over ``meshes`` (their vertex groups naming a bone of ``arm``)."""
+    out = {}
+    bones = arm.data.bones
+    for m in meshes:
+        idx = {g.index: g.name for g in m.vertex_groups if g.name in bones}
+        for v in m.data.vertices:
+            for g in v.groups:
+                n = idx.get(g.group)
+                if n is not None and g.weight > 0.0:
+                    out[n] = out.get(n, 0.0) + g.weight
+    return out
+
+
+# --------------------------------------------------------------------------- detect
+def detect(custom_arm, fit_arm, bone_map, meshes=None, kinds=None):
+    """Chains of the custom rig worth simulating (``core.physics.detect_chains``).  Joint ``source`` names are the
+    custom armature's Blender bone names; positions are Source space (inches).  Returns ``(chains, rigid)``."""
+    from . import skeleton_fit
+    skel, names = exporter.collect_skeleton(custom_arm, world=True)
+    for b, n in zip(skel.bones, names):
+        b.name = n
+    mapped = set(skeleton_fit.resolve_mapping(fit_arm, custom_arm, skin_tools.as_bone_map(bone_map)).values())
+    if meshes is None:
+        col = groups.group_of(custom_arm)
+        meshes = [m for m in (groups.meshes_of(col) if col is not None else [])
+                  if groups.mesh_armature(m) is custom_arm]
+    weights = {}
+    hints = {}
+    for mesh in meshes:
+        kind = P.classify(mesh.name)
+        for bone, weight in _bone_weights([mesh], custom_arm).items():
+            weights[bone] = weights.get(bone, 0.0) + weight
+            if kind:
+                hints.setdefault(bone, set()).add(kind)
+    mesh_kinds = {bone: next(iter(v)) for bone, v in hints.items() if len(v) == 1}
+    return P.detect_chains(skel, mapped, weights if meshes else None, kinds, mesh_kinds=mesh_kinds)
+
+
+# --------------------------------------------------------------------------- add to the fit skeleton
+def _joint_frame(pos, aim, up=Vector((0.0, 0.0, 1.0))):
+    """Frame at ``pos`` whose Source X axis points at ``aim`` (the cloth compiler requires chain joints to be
+    aligned along X), with Z as close to ``up`` as possible.  Source X is the frame's -Y column in Blender."""
+    d = (aim - pos)
+    if d.length < 1e-8:
+        d = Vector((0.0, 0.0, -1.0))
+    d.normalize()
+    z = up - d * up.dot(d)
+    if z.length < 1e-5:
+        z = Vector((0.0, -1.0, 0.0)) - d * Vector((0.0, -1.0, 0.0)).dot(d)
+    z.normalize()
+    y = -d
+    x = y.cross(z).normalized()
+    m = Matrix((x, y, z)).transposed().to_4x4()
+    m.translation = pos
+    return m
+
+
+def add_to_fit(fit_arm, custom_arm, chains, bone_map, replace=True):
+    """Create the joints of ``chains`` as extra bones of the fit skeleton, where the custom rig has them.
+
+    Chain roots hang from the fit bone their anchor maps to (through ``bone_map``, else the nearest mapped
+    ancestor).  Returns ``{custom bone name: new fit bone name}``: add it to the bone map before binding so the
+    weights of those bones are kept instead of falling back to the body.
+    """
+    if not chains:
+        return {}
+    if replace:
+        remove_chains(fit_arm, [c.name for c in chains], by_source=True)
+    bm = skin_tools.as_bone_map(bone_map)
+    anchors, _fb = skin_tools.resolve_joint_map([c.anchor for c in chains if c.anchor], bm, fit_arm, custom_arm)
+    root = skin_tools.hierarchy(fit_arm)[0]
+    used = {rig.s2_name(b).lower() for b in fit_arm.data.bones} | {b.name.lower() for b in fit_arm.data.bones}
+    inv = fit_arm.matrix_world.inverted()
+    plan = []                    # (chain, [names], [positions in fit space])
+    for ch in chains:
+        names, pts = [], []
+        for j in ch.joints:
+            if j.end:
+                parent = names[j.parent]
+                nm = P.ascii_name(parent + "_end", used)
+            else:
+                nm = P.ascii_name(j.source, used, fallback=ch.kind)
+            names.append(nm)
+            pts.append(inv @ Vector(convert.pos_to_bl(j.pos)))
+        plan.append((ch, names, pts))
+
+    out, made = {}, []
+    with rig.edit_mode(fit_arm) as ebs:
+        for ch, names, pts in plan:
+            kids = {}
+            for k, j in enumerate(ch.joints):
+                if j.parent >= 0:
+                    kids.setdefault(j.parent, []).append(k)
+            ebones = []
+            for k, j in enumerate(ch.joints):
+                child = kids.get(k, [None])[0]
+                if child is not None:
+                    aim = pts[child]
+                elif j.parent >= 0:
+                    aim = pts[k] + (pts[k] - pts[j.parent])
+                else:
+                    aim = pts[k] + Vector((0.0, 0.0, -1.0))
+                frame = _joint_frame(pts[k], aim)
+                off = rig.aim_offset(frame, aim)
+                length = (aim - pts[k]).length if child is not None else 0.0
+                if length < rig.MIN_LEN:
+                    length = max((pts[k] - pts[j.parent]).length * 0.5 if j.parent >= 0 else rig.LEAF_LEN, rig.MIN_LEN)
+                eb = ebs.new(names[k])
+                eb.length = length
+                eb.matrix = rig.bone_matrix(frame, off)
+                eb.length = length
+                eb.use_connect = False
+                if j.parent >= 0:
+                    eb.parent = ebones[j.parent]
+                else:
+                    eb.parent = ebs.get(anchors.get(ch.anchor) or root)
+                eb.use_deform = not j.end
+                eb[rig.PROP_NAME] = names[k]
+                rig.set_offset(eb, off)
+                eb[PROP_EXTRA] = 1
+                eb[PROP_CHAIN] = names[0]
+                eb[PROP_KIND] = ch.kind
+                eb[PROP_SIM] = 1 if j.simulate else 0
+                eb[PROP_END] = 1 if j.end else 0
+                eb[PROP_SRC] = j.source
+                ebones.append(eb)
+                made.append(eb.name)
+                if j.source and not j.end:
+                    out[j.source] = eb.name
+    _finish_new_bones(fit_arm, made)
+    return out
+
+
+def _finish_new_bones(fit_arm, names):
+    """``s2_default`` (local frame, what reset / match-proportions read) and a colour for new bones."""
+    for n in names:
+        b = fit_arm.data.bones.get(n)
+        if b is None:
+            continue
+        f = rig.frame_of(b)
+        loc = rig.frame_of(b.parent).inverted() @ f if b.parent is not None else f
+        b[PROP_DEFAULT] = rig._flat(loc)
+        try:
+            b.color.palette = "THEME09" if b.get(PROP_SIM) else "THEME03"
+        except (AttributeError, TypeError):
+            pass
+    bpy.context.view_layer.update()
+
+
+# --------------------------------------------------------------------------- read back / edit
+def chains_of(arm):
+    """The chains stored on ``arm``'s bones as ``core.physics.Chain`` objects (joint names = Source names,
+    positions in Source inches, armature space).  A chain whose bones were split apart by hand comes back as
+    several chains."""
+    skel, names = exporter.collect_skeleton(arm)
+    world = [w[0] for w in skel.world_transforms()]
+    index = {n: i for i, n in enumerate(names)}
+    bones = arm.data.bones
+    members = {}
+    for n in names:                                    # parents first
+        b = bones[n]
+        c = b.get(PROP_CHAIN)
+        if c:
+            members.setdefault(c, []).append(n)
+    chains = []
+    for cname, bns in members.items():
+        inside = set(bns)
+        roots = [n for n in bns if bones[n].parent is None or bones[n].parent.name not in inside]
+        for r in roots:
+            joints, where = [], {}
+
+            def add(n, parent):
+                b = bones[n]
+                where[n] = len(joints)
+                joints.append(P.Joint(b.get(PROP_SRC) or "", parent, parent >= 0 and bool(b.get(PROP_SIM, 1)),
+                                      world[index[n]], end=bool(b.get(PROP_END)), weighted=not b.get(PROP_END),
+                                      name=skel.bones[index[n]].name))
+                for c in b.children:
+                    if c.name in inside:
+                        add(c.name, where[n])
+
+            add(r, -1)
+            b = bones[r]
+            chains.append(P.Chain(skel.bones[index[r]].name, b.get(PROP_KIND) or "cloth",
+                                  rig.s2_name(b.parent) if b.parent else "", joints))
+    return chains
+
+
+def summary(arm):
+    """``[(chain name, kind, joints, simulated)]`` for the UI."""
+    return [(c.name, c.kind, len([j for j in c.joints if not j.end]), len([j for j in c.joints if j.simulate]))
+            for c in chains_of(arm)]
+
+
+def _merge_weights_to_parent(arm, names, meshes=None):
+    """Give the weights of bones ``names`` to their nearest surviving ancestor (meshes bound to ``arm``)."""
+    names = set(names)
+    target = {}
+    for n in names:
+        b = arm.data.bones.get(n)
+        p = b.parent if b is not None else None
+        while p is not None and p.name in names:
+            p = p.parent
+        target[n] = p.name if p is not None else None
+    if meshes is None:
+        meshes = [o for o in bpy.data.objects if o.type == "MESH" and groups.mesh_armature(o) is arm]
+    for m in meshes:
+        gidx = {g.index: g.name for g in m.vertex_groups}
+        if not names.intersection(gidx.values()):
+            continue
+        moves = {}
+        for v in m.data.vertices:
+            for g in v.groups:
+                n = gidx.get(g.group)
+                if n in names and g.weight > 0.0 and target.get(n):
+                    moves.setdefault(target[n], []).append((v.index, g.weight))
+        for tgt, items in moves.items():
+            vg = m.vertex_groups.get(tgt) or m.vertex_groups.new(name=tgt)
+            for vi, w in items:
+                vg.add([vi], w, "ADD")
+        for n in names:
+            vg = m.vertex_groups.get(n)
+            if vg is not None:
+                m.vertex_groups.remove(vg)
+
+
+def remove_chains(arm, chain_names=None, by_source=False, meshes=None):
+    """Delete the bones of the given chains (all when None); their weights go to the bone they hung from.
+    ``by_source``: ``chain_names`` are custom-rig bone names (re-detecting replaces what it made before).
+    Returns the number of bones removed."""
+    wanted = None if chain_names is None else set(chain_names)
+    doomed = []
+    for b in arm.data.bones:
+        if not is_extra(b) or not b.get(PROP_CHAIN):
+            continue
+        if wanted is None:
+            doomed.append(b.name)
+        elif by_source:
+            root = arm.data.bones.get(b.get(PROP_CHAIN))
+            if root is not None and (root.get(PROP_SRC) in wanted):
+                doomed.append(b.name)
+        elif b.get(PROP_CHAIN) in wanted:
+            doomed.append(b.name)
+    if not doomed:
+        return 0
+    _merge_weights_to_parent(arm, doomed, meshes)
+    with rig.edit_mode(arm) as ebs:
+        for n in doomed:
+            eb = ebs.get(n)
+            if eb is not None:
+                ebs.remove(eb)
+    return len(doomed)
+
+
+def tag_chain(arm, bone_names, kind="cloth"):
+    """Make the given EXTRA bones one chain of ``kind``: the topmost is the pinned root, the rest are simulated.
+    Bones must form one tree.  Returns the chain name."""
+    if kind not in P.KINDS:
+        raise PhysicsError("unknown kind %r" % kind)
+    bones = arm.data.bones
+    sel = [n for n in skin_tools.hierarchy(arm) if n in set(bone_names)]
+    if not sel:
+        raise PhysicsError("Select the bones of the chain first.")
+    hero = [n for n in sel if not is_extra(bones[n])]
+    if hero:
+        raise PhysicsError("%s is a hero bone: only added bones can be simulated." % hero[0])
+    inside = set(sel)
+    roots = [n for n in sel if bones[n].parent is None or bones[n].parent.name not in inside]
+    if len(roots) != 1:
+        raise PhysicsError("The selected bones are %d separate chains: select one chain at a time." % len(roots))
+    for n in sel:
+        b = bones[n]
+        b[PROP_CHAIN] = roots[0]
+        b[PROP_KIND] = kind
+        b[PROP_SIM] = 0 if n == roots[0] else 1
+    return roots[0]
+
+
+def untag(arm, bone_names):
+    """Stop simulating the given extra bones (they stay as plain rigid bones)."""
+    k = 0
+    for n in bone_names:
+        b = arm.data.bones.get(n)
+        if b is not None and b.get(PROP_CHAIN):
+            for key in (PROP_CHAIN, PROP_KIND, PROP_SIM):
+                if key in b:
+                    del b[key]
+            k += 1
+    return k
+
+
+def add_chain(arm, parent, count=2, kind="hair", name=None, start=None, direction=(0.0, 0.0, -1.0), length=0.08,
+              meshes=None):
+    """Add a NEW chain of ``count`` bones (plus an end joint) under the bone ``parent`` for a model that has no
+    physics bones of its own.  ``start``: position of the first joint (armature space, default: 4 cm below the
+    parent's joint); ``length``: length of each bone in metres.  Empty vertex groups are added to ``meshes`` so
+    the bones can be painted.  Returns the new bone names (root first, end joint last)."""
+    if kind not in P.KINDS:
+        raise PhysicsError("unknown kind %r" % kind)
+    pb = arm.data.bones.get(parent)
+    if pb is None:
+        raise PhysicsError("no bone %r" % parent)
+    count = max(1, int(count))
+    d = Vector(direction)
+    d = d.normalized() if d.length > 1e-8 else Vector((0.0, 0.0, -1.0))
+    p0 = Vector(start) if start is not None else rig.frame_of(pb).translation + d * 0.04
+    used = {rig.s2_name(b).lower() for b in arm.data.bones} | {b.name.lower() for b in arm.data.bones}
+    base = P.ascii_name(name or "%s_%s" % (kind, rig.s2_name(pb)), None, fallback=kind)
+    side = ""
+    if len(base) > 2 and base[-2:] in ("_L", "_R"):
+        base, side = base[:-2], base[-2:]
+    names = [P.ascii_name("%s_%d%s" % (base, k, side), used) for k in range(count)]
+    names.append(P.ascii_name("%s_end%s" % (base, side), used))
+    pts = [p0 + d * (length * k) for k in range(count + 1)]
+    made = []
+    with rig.edit_mode(arm) as ebs:
+        prev = ebs.get(parent)
+        for k, nm in enumerate(names):
+            aim = pts[k] + d * length
+            frame = _joint_frame(pts[k], aim)
+            off = rig.aim_offset(frame, aim)
+            eb = ebs.new(nm)
+            eb.length = length
+            eb.matrix = rig.bone_matrix(frame, off)
+            eb.length = length if k < count else length * 0.5
+            eb.use_connect = False
+            eb.parent = prev
+            eb.use_deform = k < count
+            eb[rig.PROP_NAME] = nm
+            rig.set_offset(eb, off)
+            eb[PROP_EXTRA] = 1
+            eb[PROP_CHAIN] = names[0]
+            eb[PROP_KIND] = kind
+            eb[PROP_SIM] = 0 if k == 0 else 1
+            eb[PROP_END] = 1 if k == count else 0
+            eb[PROP_SRC] = ""
+            prev = eb
+            made.append(eb.name)
+    _finish_new_bones(arm, made)
+    for m in (meshes or []):
+        for nm in made[:-1]:
+            if nm not in m.vertex_groups:
+                m.vertex_groups.new(name=nm)
+    return made
+
+
+def smooth_weights(arm, meshes, kinds=P.SHEET_KINDS, iterations=2, strength=0.5, bones=None, max_influences=4):
+    """Blend the weights of the vertices skinned to physics bones with their neighbours', so a skirt or coat
+    bends as one surface instead of one rigid strip per chain.  ``kinds``: which chains (default: the sheet-like
+    ones); ``bones``: limit to these bone names instead.  Returns the number of vertices changed."""
+    if bones is not None:
+        names = set(bones)
+    else:
+        names = {b.name for b in arm.data.bones if b.get(PROP_CHAIN) and b.get(PROP_KIND) in kinds}
+    if not names or iterations < 1:
+        return 0
+    total = 0
+    for m in meshes:
+        idx = {g.index for g in m.vertex_groups if g.name in names}
+        if not idx:
+            continue
+        ids = [v.index for v in m.data.vertices if any(g.group in idx and g.weight > 0.0 for g in v.groups)]
+        if ids:
+            total += skin_tools.smooth_weights(m, ids, iterations, strength, max_influences)
+    return total
+
+
+# --------------------------------------------------------------------------- collision capsules
+def body_capsules(fit_arm, meshes, bones=CAPSULE_BONES, percentile=0.6):
+    """Capsules around limbs of the bound model, for the cloth to rest on: ``[(bone s2 name, point0, point1,
+    radius0, radius1)]`` in the bone's local Source space (inches).  A limb runs from its joint to its first hero
+    child joint; the radius is how far the vertices skinned to it sit from that line (measured away from the
+    joints themselves, where hips and knees bulge)."""
+    by_s2 = {rig.s2_name(b): b for b in fit_arm.data.bones}
+    out = []
+    for s2 in bones:
+        b = by_s2.get(s2)
+        if b is None:
+            continue
+        kids = [c for c in b.children if not is_extra(c) and (rig.frame_of(c).translation -
+                                                               rig.frame_of(b).translation).length > 0.05]
+        if not kids:
+            continue
+        fa = rig.frame_of(b)
+        a = fa.translation
+        c = max(kids, key=lambda k: len(k.children_recursive))
+        e = rig.frame_of(c).translation
+        seg = e - a
+        near, far = [], []
+        for m in meshes:
+            vg = m.vertex_groups.get(b.name)
+            if vg is None:
+                continue
+            to_arm = fit_arm.matrix_world.inverted() @ m.matrix_world
+            for v in m.data.vertices:
+                w = 0.0
+                for g in v.groups:
+                    if g.group == vg.index:
+                        w = g.weight
+                        break
+                if w < 0.5:
+                    continue
+                p = to_arm @ v.co
+                t = (p - a).dot(seg) / seg.length_squared
+                if 0.15 <= t <= 0.9:
+                    (near if t < 0.5 else far).append(((a + seg * t) - p).length)
+        if len(near) + len(far) < 8:
+            continue
+
+        def pick(vals, other):
+            vals = sorted(vals) or sorted(other)
+            return vals[min(len(vals) - 1, int(len(vals) * percentile))]
+
+        r0, r1 = pick(near, far), pick(far, near)
+        # clamp: hips and shoulders bulge well past the limb
+        cap = seg.length * 0.22
+        r1 = min(r1, cap)
+        r0 = min(r0, cap, r1 * 1.3)
+        p1 = convert.pos_to_source(fa.inverted() @ e)
+        out.append((s2, (0.0, 0.0, 0.0), tuple(round(x, 4) for x in p1), round(r0 * convert.TO_INCH, 4),
+                    round(r1 * convert.TO_INCH, 4)))
+    return out
+
+
+# --------------------------------------------------------------------------- vmdl
+def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
+               twins=None):
+    """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
+    (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
+    collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
+    and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  Returns dict(chains, jiggle, capsules, bones)."""
+    from ..core.pipeline import vmdl
+    stiffness = stiffness or {}
+    res = {"chains": 0, "jiggle": 0, "capsules": 0, "bones": 0}
+    chains = chains_of(fit_arm)
+    for ch in chains:
+        real = [j for j in ch.joints if not j.end]
+        res["bones"] += len(ch.joints)
+        k = stiffness.get(ch.kind, 1.0)
+        if jiggle_mode == "jiggle" and ch.kind in P.JIGGLE_KINDS and len(real) == 1:
+            tip = ch.joints[1].pos if len(ch.joints) > 1 else ch.joints[0].pos
+            ln = sum((a - b) ** 2 for a, b in zip(tip, ch.joints[0].pos)) ** 0.5
+            vmdl.add_jiggle_bone(doc, ch.joints[0].name, P.jiggle_params(ln, k))
+            res["jiggle"] += 1
+            continue
+        vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules))
+        res["chains"] += 1
+    if capsules and chains and meshes:
+        vmdl.remove_cloth_capsules(doc)
+        by_source = {t.source: t for t in (twins or [])}
+        for s2, p0, p1, r0, r1 in body_capsules(fit_arm, meshes):
+            bone = s2
+            t = by_source.get(s2)
+            if t is not None:
+                # the limb follows its twin: express the segment in the twin's frame
+                kid = next((c for c in fit_arm.data.bones if rig.s2_name(c) == s2), None)
+                child = next((by_source[rig.s2_name(c)] for c in (kid.children if kid else [])
+                              if rig.s2_name(c) in by_source and not is_extra(c)), None)
+                if child is None:
+                    continue
+                d = tuple(a - b for a, b in zip(child.position, t.position))
+                p1 = S.quat_rotate(S.quat_conj(t.rotation), d)
+                bone = t.name
+            p0 = tuple(c * 0.1 for c in p1)
+            vmdl.add_cloth_capsule(doc, "%s_clothCapsule" % s2, bone, p0, p1, r0, r1)
+            res["capsules"] += 1
+    if log:
+        log("physics: %d cloth chain(s), %d jiggle bone(s), %d collision capsule(s), %d extra bones" % (
+            res["chains"], res["jiggle"], res["capsules"], res["bones"]))
+    return res

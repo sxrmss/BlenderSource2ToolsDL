@@ -23,18 +23,20 @@ from ..core import bonemap_guess, fitting
 from ..core import scene as S
 from ..core.formats import dmx_model
 from ..core.pipeline.materials import sanitize_name
+from ..core.pipeline.decompile import find_hero_vmdl as _find_vmdl
 from . import exporter, groups, importer, model_import, rig
 
 __all__ = ["WorkflowError", "BuildResult", "import_hero", "hero_info", "hero_skeleton", "list_hero_meshes",
            "default_replace_meshes", "default_replace_list", "prop_meshes", "swap_has_weapon", "import_custom_model",
            "adopt_meshes", "swap", "find_group", "list_available_heroes", "validate_swap", "build_mod",
-           "load_custom_scene", "bone_map_for", "short_code"]
+           "load_custom_scene", "bone_map_for", "short_code", "add_physics", "physics_map", "without_fingers"]
 
 WEAPON_WORDS = ("weapon",)
 WEAPON_BONE = "weapon"
 ATTR_MESH = "s2_hero_mesh"           # vmdl render-mesh name of a hero mesh object
 ATTR_BONE_MAP = "s2_bone_map"        # JSON {custom bone: hero bone} on a custom collection
 ATTR_SOURCE, ATTR_FIT, ATTR_MOD = "s2_source", "s2_fit", "s2_mod_name"
+ATTR_PHYS_MAP = "s2_phys_map"        # JSON {custom bone: physics bone added to the fit skeleton} on a custom collection
 ADDON_PREFIX = "dlblend_"
 _LOADERS = {".dmx": ("dmx_model", "load_scene"), ".smd": ("smd", "read_smd"), ".mdl": ("mdl", "load_scene")}
 SUPPORTED = tuple(sorted(set(_LOADERS) | set(model_import.BLENDER_EXTS)))
@@ -62,6 +64,15 @@ def short_code(codename):
 
 def find_group(kind, codename=None):
     return groups.find_group(kind, codename)
+
+
+_OUTLINE_WORDS = {"ol", "outline", "outlines", "edgeline"}
+
+
+def _is_outline(material_name):
+    """True for the inverted-hull outline shells toon models ship with (``OL``, ``Outline``, ``OH_Outline_Material``)."""
+    words = [w for w in re.split(r"[^a-z]+", (material_name or "").casefold()) if w]
+    return any(w in _OUTLINE_WORDS for w in words)
 
 
 def _png_has_alpha(path):
@@ -107,22 +118,6 @@ def hero_armature(hero_col):
 def hero_skeleton(hero_col):
     """The hero skeleton read back from its armature as a ``scene.Skeleton`` (Source space)."""
     return exporter.collect_skeleton(hero_armature(hero_col))[0]
-
-
-def _find_vmdl(hero_dir, code):
-    models = os.path.join(hero_dir, "models")
-    if not os.path.isdir(models):
-        return ""
-    loose = ""
-    for dp, _dn, fns in os.walk(models):
-        if os.path.basename(dp) != code:
-            continue
-        if "%s.vmdl" % code in fns:
-            return os.path.join(dp, "%s.vmdl" % code)
-        cand = sorted(f for f in fns if f.endswith(".vmdl") and f.startswith(code + "_") and "_lod" not in f)
-        if cand and not loose:
-            loose = os.path.join(dp, cand[0])
-    return loose
 
 
 def _hero_workspace_dir(workspace_root, code):
@@ -209,7 +204,10 @@ def list_hero_meshes(codename, workspace_root, hero_col=None, swap_col=None):
     """``[(vmdl mesh name, dmx filename, replace_by_default)]`` for the LOD0 render meshes of a decompiled hero."""
     from ..core.pipeline import vmdl
     code = short_code(codename)
-    path = _find_vmdl(_hero_workspace_dir(workspace_root, code), code)
+    info = hero_info(hero_col)
+    path = info.get("vmdl") if info.get("codename") == code else ""
+    if not path or not os.path.isfile(path):
+        path = _find_vmdl(_hero_workspace_dir(workspace_root, code), code)
     if not path:
         return []
     doc = vmdl.load(path)
@@ -388,8 +386,7 @@ def import_custom_model(path, hero_col, bone_map_name="valvebiped_to_deadlock", 
                                         "normal_maps": True})
     if omit_outline:
         import bmesh
-        outline_materials = {mat for mat, src in zip(res["materials"], scene.materials)
-                             if src.name.casefold() in {"ol", "outline"}}
+        outline_materials = {mat for mat, src in zip(res["materials"], scene.materials) if _is_outline(src.name)}
         for obj in res["meshes"]:
             slots = {i for i, slot in enumerate(obj.material_slots) if slot.material in outline_materials}
             if not slots:
@@ -442,8 +439,65 @@ def adopt_meshes(meshes, name=None):
     return {"group": col, "meshes": meshes}
 
 
-def bone_map_for(custom_col, hero_col, preset="valvebiped_to_deadlock"):
-    """The bone map stored at import, else the preset or one guessed from the model's bone names."""
+def without_fingers(bone_map):
+    """``bone_map`` without its finger entries: finger weights then fall back to the hand, so the hands keep
+    their modelled shape instead of following the hero's finger animation (hands hidden in long sleeves...)."""
+    return {k: v for k, v in bone_map.items() if not str(v).lower().startswith("finger_")}
+
+
+def physics_map(custom_col):
+    """``{custom bone: physics bone added to the fit skeleton}`` stored by :func:`add_physics` (or {})."""
+    raw = groups.get_str(custom_col, ATTR_PHYS_MAP) if custom_col is not None else ""
+    try:
+        m = json.loads(raw) if raw else {}
+    except ValueError:
+        m = {}
+    return m if isinstance(m, dict) else {}
+
+
+def bone_map_for(custom_col, hero_col, preset="valvebiped_to_deadlock", physics=True):
+    """The bone map stored at import, else the preset or one guessed from the model's bone names.  With
+    ``physics`` the model's physics bones (:func:`add_physics`) map to the bones added for them."""
+    m = _body_map_for(custom_col, hero_col, preset)
+    if physics:
+        extra = physics_map(custom_col)
+        if extra:
+            m = dict(m)
+            m.update(extra)
+    return m
+
+
+def add_physics(custom_col, hero_col, fit_arm, bone_map=None, kinds=None, log=None):
+    """Carry the model's own hair / cloth / jiggle bones into the swap: they are added to the fit skeleton as extra
+    bones (the hero's bones are untouched) and remembered on ``custom_col``, so BIND keeps their weights and Build
+    writes their cloth chains.  Call it after the skeleton was fitted.
+
+    Returns dict(chains, rigid, map {custom bone: fit bone}, bones)."""
+    from . import physics
+    custom_arm = groups.armature_of(custom_col)
+    out = {"chains": [], "rigid": [], "map": {}, "bones": 0}
+    if custom_arm is None or fit_arm is None:
+        return out
+    old = physics_map(custom_col)
+    src = bone_map if bone_map is not None else _body_map_for(custom_col, hero_col)
+    base = {k: v for k, v in src.items() if k not in old}
+    physics.remove_chains(fit_arm, None)
+    chains, rigid = physics.detect(custom_arm, fit_arm, base, kinds=kinds)
+    extra = physics.add_to_fit(fit_arm, custom_arm, chains, base)
+    groups.set_str(custom_col, ATTR_PHYS_MAP, json.dumps(extra))
+    out.update(chains=chains, rigid=rigid, map=extra, bones=sum(len(c.joints) for c in chains))
+    if chains:
+        per = {}
+        for c in chains:
+            per[c.kind] = per.get(c.kind, 0) + 1
+        _say(log, "physics: %d chain(s) kept from the model (%s), %d bones added to the skeleton" % (
+            len(chains), ", ".join("%d %s" % (v, k) for k, v in sorted(per.items())), out["bones"]))
+    else:
+        _say(log, "physics: the model has no hair / cloth bones to keep")
+    return out
+
+
+def _body_map_for(custom_col, hero_col, preset="valvebiped_to_deadlock"):
     preset_map = _load_bone_map(preset)
     raw = groups.get_str(custom_col, ATTR_BONE_MAP) if custom_col is not None else ""
     if raw:
@@ -501,14 +555,20 @@ def _finish_swap(result_meshes, info, custom_col, hero_col, mod_name, hide_sourc
 
 
 def swap(custom_col, hero_col, bone_map="valvebiped_to_deadlock", meshes=None, mod_name=None, log=None,
-         progress=None, hide_sources=True, scale_model=True, bind_method="retarget"):
+         progress=None, hide_sources=True, scale_model=True, bind_method="retarget", physics=True,
+         loose_hands=False, smooth_cloth=2):
     """Model swap: the hero armature is copied to ``<code>_fit`` and fitted onto the model (same bone names,
     hierarchy and order), the meshes are bound to it and grouped as ``<code>_swap``.  The mesh stays exactly as
     authored (``scale_model`` first scales the whole model to the hero's proportions, recommended).
-    Returns dict(group, meshes, fit, fallbacks, materials, scale)."""
+    ``physics``: keep the model's own hair / cloth / jiggle bones as extra bones (:func:`add_physics`).
+    ``loose_hands``: fingers follow the hand instead of the hero's finger animation (:func:`without_fingers`).
+    ``smooth_cloth``: smoothing passes over the weights of skirts, coats and sleeves (0 = keep them as they are).
+    Returns dict(group, meshes, fit, fallbacks, materials, scale, physics)."""
     from . import skeleton_fit
     info = _require_info(hero_col)
-    bm = _load_bone_map(bone_map)
+    old_phys = physics_map(custom_col)
+    bm = {k: v for k, v in _load_bone_map(bone_map).items() if k not in old_phys}
+    phys = None
     cmeshes = list(meshes) if meshes else groups.meshes_of(custom_col)
     if not cmeshes:
         raise WorkflowError("%s contains no meshes." % custom_col.name)
@@ -536,12 +596,17 @@ def swap(custom_col, hero_col, bone_map="valvebiped_to_deadlock", meshes=None, m
         r = skeleton_fit.auto_fit(fit_arm, custom_arm, bm)
         _say(log, "fit skeleton: %d mapped bones placed on the model, %d placed relative to them" % (
             r["mapped"], r["unmapped"]))
+        if physics:
+            phys = add_physics(custom_col, hero_col, fit_arm, bm, log=log)
+            bm = dict(bm)
+            bm.update(phys["map"])
     else:
         _say(log, "the model has no skeleton: the fit skeleton stays at the hero's proportions (fit it by hand)")
     result, fallbacks = [], []
     if skinned:
         _step(progress, 0.55, "Binding to the fit skeleton (the model's own weights through the bone map)")
-        r = skeleton_fit.bind_to_fit(skinned, fit_arm, "retarget", bm, hero_col)
+        r = skeleton_fit.bind_to_fit(skinned, fit_arm, "retarget", without_fingers(bm) if loose_hands else bm,
+                                     hero_col)
         result += r["meshes"]
         fallbacks = r.get("fallbacks", [])
     if on_hero:
@@ -554,13 +619,17 @@ def swap(custom_col, hero_col, bone_map="valvebiped_to_deadlock", meshes=None, m
         _say(log, "%d unskinned mesh(es) bound by %s" % (len(bare), method))
     if not result:
         raise WorkflowError("Nothing was bound.")
+    if phys and phys["chains"] and smooth_cloth:
+        from . import physics as phys_mod
+        k = phys_mod.smooth_weights(fit_arm, result, iterations=smooth_cloth)
+        _say(log, "physics: weights of %d cloth vertices smoothed" % k)
     col = _finish_swap(result, info, custom_col, hero_col, mod_name, hide_sources, log)
     _step(progress, 1.0, "Swap done")
     from . import materials_export
     mats = {materials_export.shader_material_name(m): m.get(importer.MAT_PATH, "")
             for m in materials_export.materials_of_meshes(result)}
     return {"group": col, "meshes": groups.meshes_of(col), "fit": fit_arm, "fit_group": fit.get("collection"),
-            "fallbacks": fallbacks, "materials": mats, "scale": factor}
+            "fallbacks": fallbacks, "materials": mats, "scale": factor, "physics": phys}
 
 
 def validate_swap(swap_col, max_influences=4):
@@ -601,6 +670,7 @@ class BuildResult(object):
         self.warnings = []
         self.log = []
         self.replaced = []
+        self.physics = {}
 
     def __repr__(self):
         return "BuildResult(ok=%s, vpk=%r, installed=%r, errors=%d)" % (self.ok, self.vpk, self.installed,
@@ -624,11 +694,17 @@ def _copy_workspace(src, dst, skip_files):
     return n
 
 
-def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None):
-    """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``."""
+def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
+              jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
+              cloth_collision=False):
+    """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
+    Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
+    writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
+    ``keep_shape``: the model keeps its own proportions in game (``core.proportions``).
+    ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs."""
     from ..core.pipeline import compile as s2compile
     from ..core.pipeline import package, paths, vmdl
-    from . import materials_export, validate
+    from . import materials_export, physics, validate
 
     res = BuildResult()
 
@@ -690,6 +766,20 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         scene = exporter.export_scene(meshes)
         for w in getattr(scene, "warnings", []):
             say("export warning: " + w)
+        twins = []
+        if keep_shape:
+            hero_col = find_group("hero", code)
+            if hero_col is None:
+                say("WARNING: keep shape needs the hero in the scene (Import hero); built without it")
+            else:
+                from ..core import proportions
+                extra = set()
+                for m in meshes:
+                    a = groups.mesh_armature(m)
+                    if a is not None:
+                        extra.update(rig.s2_name(b) for b in physics.extra_bones(a))
+                twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra)
+                say("keep shape: %d bones follow the hero's animation at the model's own proportions" % len(twins))
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)
         dmx_model.save_scene(scene, dmx_path)
@@ -713,6 +803,18 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             rm += [n] + vmdl.lod_variants(doc, n)
         if rm:
             vmdl.remove_render_meshes(doc, rm)
+        arms = []
+        for m in meshes:
+            a = groups.mesh_armature(m)
+            if a is not None and a not in arms:
+                arms.append(a)
+        for t in twins:
+            vmdl.add_orient_constraint(doc, t.name, t.source, t.position, S.quat_to_euler(t.rotation))
+        for a in arms:
+            if physics.extra_bones(a):
+                res.physics = physics.write_vmdl(doc, a, meshes, jiggle_mode=jiggle_mode,
+                                                 stiffness=physics_stiffness, capsules=cloth_collision,
+                                                 twins=twins, log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
 

@@ -68,6 +68,24 @@ class AnimTests(unittest.TestCase):
         self.sk = _skeleton(self.rng)
         self.arm, self.names = _import(self.sk)
 
+    def test_hair_follows_moving_parent_and_rebakes_deterministically(self):
+        clip = _make_anim(self.rng, self.sk, 8)
+        strand, tip = (self.arm.data.bones[self.names[i]] for i in (4, 5))
+        for i, b in ((4, strand), (5, tip)):
+            b["s2_extra"] = 1
+            b["s2_phys_kind"] = "hair"
+            b["s2_phys_chain"] = "strand"
+            b["s2_phys_sim"] = int(i == 5)
+            for frame in clip.frames:
+                del frame.transforms[i]
+        rotations = []
+        for _ in range(2):
+            anim.apply_animation(clip, self.arm)
+            bpy.context.scene.frame_set(5)
+            rotations.append(self.arm.pose.bones[strand.name].rotation_quaternion.copy())
+        self.assertGreater(rotations[0].angle, 0.001)
+        self.assertAlmostEqual(abs(rotations[0].dot(rotations[1])), 1.0, places=5)
+
     def _check_world(self, a, frame, arm=None, names=None, tol_p=2e-5, tol_q=2e-5, rotation_only=False):
         arm = arm or self.arm
         names = names or self.names

@@ -9,6 +9,7 @@ from bpy.props import BoolProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
 from ..bl import groups, hero_workflow as hw
+from ..core import physics
 from ..core.pipeline import package, paths
 from . import state, update
 
@@ -232,7 +233,9 @@ class SOURCE2_OT_build(bpy.types.Operator):
             log = state.log_to(self)
             with state.progress("Build") as pr:
                 res = hw.build_mod(sw, p.mod_name.strip(), replace_meshes=repl or None, install=p.install, log=log,
-                                   progress=pr)
+                                   progress=pr, keep_shape=p.keep_shape, jiggle_mode=p.jiggle_mode,
+                                   cloth_collision=p.cloth_collision,
+                                   physics_stiffness={k: p.phys_stiffness for k in physics.KINDS})
             if not res.ok:
                 raise RuntimeError(res.errors[0] if res.errors else "build failed")
             bpy.ops.source2.refresh_mods()

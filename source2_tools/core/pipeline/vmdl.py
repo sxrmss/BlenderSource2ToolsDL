@@ -265,6 +265,158 @@ def remove_softbody(doc: Document) -> bool:
     return bool(sbs)
 
 
+# --------------------------------------------------------------------------- constraints
+def add_orient_constraint(doc: Document, slave: str, source: str, position, angles, weight: float = 1.0) -> dict:
+    """Make bone ``slave`` copy the world orientation of bone ``source``.  ``position`` / ``angles``: the slave's
+    model-space bind position and QAngle (ModelDoc stores them on the constraint)."""
+    lst = find_list(doc, "AnimConstraintList")
+    if lst is None:
+        lst = {"_class": "AnimConstraintList", "children": []}
+        _root_children(doc).append(lst)
+
+    def slave_of(c):
+        return next((x.get("parent_bone") for x in c.get("children", [])
+                     if x.get("_class") == "AnimConstraintSlave"), None)
+
+    lst["children"][:] = [c for c in lst["children"]
+                          if not (c.get("_class") == "AnimConstraintOrient" and slave_of(c) == slave)]
+    node = {
+        "_class": "AnimConstraintOrient",
+        "children": [
+            {"_class": "AnimConstraintSlave", "parent_bone": slave, "weight": 1.0,
+             "relative_origin": [float(c) for c in position], "relative_angles": [float(a) for a in angles]},
+            {"_class": "AnimConstraintBoneInput", "parent_bone": source, "weight": float(weight),
+             "relative_origin": [0.0, 0.0, 0.0], "relative_angles": [0.0, 0.0, 0.0]},
+        ],
+        "up_vector": [0.0, 0.0, 0.0],
+    }
+    lst["children"].append(node)
+    return node
+
+
+# --------------------------------------------------------------------------- physics bones (cloth chains, jiggle)
+PHYSICS_FOLDER = "source2_tools"        # our chains / capsules live in this Folder of the Softbody node
+
+# Deadlock's own defaults (what every hero's ClothParams node carries)
+_CLOTH_PARAMS = {
+    "default_stretch": 0.0, "additional_shear_stretch": 0.0, "extra_iterations": 0, "extra_goal_iterations": 0,
+    "extra_pressure_iterations": 0, "goal_strength_bias": 0.0, "default_gravity_scale": 1.0,
+    "default_vel_air_drag": 0.0, "default_exp_air_drag": 0.0, "velocity_smooth_rate": 0.0, "internal_pressure": 0.0,
+    "windage": 0.0, "wind_drag": 0.0, "velocity_smooth_iterations": 0, "default_ground_friction": 0.0,
+    "default_world_collision_penetration": 0.0, "add_world_collision_radius": 2.0, "local_force": 1.0,
+    "local_rotation": 0.0, "add_curvature": 0.0, "quad_bend_tolerance": 0.05, "local_drag1": 0.0,
+    "follow_the_lead": False, "use_per_node_local_force_and_rotation": False, "uninertial_rods": False,
+    "explicit_masses": False, "unitless_damping": True, "force_world_collision_on_all_nodes": False,
+    "new_style": True, "can_collide_with_world_hulls": False, "can_collide_with_world_meshes": False,
+    "can_collide_with_world_capsule_and_spheres": False, "add_stiffness_rods": False, "rigid_edge_hinges": False,
+    "add_bend_only_rods": False, "immovable": False,
+}
+
+
+def softbody(doc: Document, create: bool = True) -> Optional[dict]:
+    """The ``Softbody`` node (cloth solver settings, chains, collision shapes); made when missing."""
+    sb = find_list(doc, "Softbody")
+    if sb is None and create:
+        params = {"_class": "ClothParams"}
+        params.update(_CLOTH_PARAMS)
+        sb = {"_class": "Softbody", "children": [params], "motion_smooth_cdt": 0.0}
+        _root_children(doc).append(sb)
+    return sb
+
+
+def _physics_folder(doc: Document) -> list:
+    sb = softbody(doc)
+    for c in sb["children"]:
+        if isinstance(c, dict) and c.get("_class") == "Folder" and c.get("name") == PHYSICS_FOLDER:
+            return c["children"]
+    folder = {"_class": "Folder", "name": PHYSICS_FOLDER, "children": []}
+    sb["children"].append(folder)
+    return folder["children"]
+
+
+def _chain_attrs(doc: Document):
+    """ModelDoc's per-joint attribute table, copied from a chain the model already has (None without one)."""
+    import copy
+    for n in kv3.walk(doc):
+        if n.get("_class") == "ClothChain" and isinstance(n.get("chain"), dict) and n["chain"].get("attrs"):
+            return copy.deepcopy(n["chain"]["attrs"])
+    return None
+
+
+def add_cloth_chain(doc: Document, name: str, joints: List[dict]) -> dict:
+    """Add (or replace) a ``ClothChain``.  ``joints``: ModelDoc joint dicts, parents first: ``joint_name``,
+    ``joint_parent`` (all but the first), ``simulate`` and the solver settings (``core.physics.joint_params``)."""
+    if not joints:
+        raise ValueError("cloth chain %r has no joints" % name)
+    kids = _physics_folder(doc)
+    kids[:] = [c for c in kids if not (c.get("_class") == "ClothChain" and c.get("name") == name)]
+    chain = {"joints": [dict(j) for j in joints]}
+    attrs = _chain_attrs(doc)
+    if attrs is not None:
+        chain["attrs"] = attrs
+    chain["selection"] = []
+    chain["version"] = 2
+    node = {"_class": "ClothChain", "name": name, "root_bone": joints[0]["joint_name"], "chain": chain}
+    kids.append(node)
+    return node
+
+
+def remove_cloth_capsules(doc: Document) -> int:
+    """Remove every cloth collision shape that was not added by this module.  Returns how many."""
+    sb = softbody(doc, create=False)
+    if sb is None:
+        return 0
+    before = len(sb["children"])
+    sb["children"][:] = [c for c in sb["children"]
+                         if not (isinstance(c, dict) and str(c.get("_class", "")).startswith("ClothShape"))]
+    return before - len(sb["children"])
+
+
+def add_cloth_capsule(doc: Document, name: str, bone: str, point0, point1, radius0: float,
+                      radius1: Optional[float] = None) -> dict:
+    """Add (or replace) a capsule the cloth collides with.  Points are in ``bone``'s local space (inches)."""
+    kids = _physics_folder(doc)
+    kids[:] = [c for c in kids if not (c.get("_class") == "ClothShapeCapsule" and c.get("name") == name)]
+    node = {
+        "_class": "ClothShapeCapsule", "name": name, "parent_bone": bone,
+        "cloth_collision_layer0": True, "cloth_collision_layer1": True, "cloth_collision_layer2": True,
+        "cloth_collision_layer3": True, "cloth_collision_priority": 0, "vertex_map": "",
+        "inverted_collision": False, "planarize": False, "bounciness": 0.0,
+        "radius0": float(radius0), "radius1": float(radius0 if radius1 is None else radius1),
+        "point0": [float(c) for c in point0], "point1": [float(c) for c in point1],
+    }
+    kids.append(node)
+    return node
+
+
+def add_jiggle_bone(doc: Document, bone: str, params: Optional[dict] = None, name: Optional[str] = None) -> dict:
+    """Add (or replace) a ``JiggleBone`` on ``bone`` (settings: ``core.physics.jiggle_params``)."""
+    lst = find_list(doc, "JiggleBoneList")
+    if lst is None:
+        lst = {"_class": "JiggleBoneList", "children": []}
+        _root_children(doc).append(lst)
+    lst["children"][:] = [c for c in lst["children"] if c.get("jiggle_root_bone") != bone]
+    node = {"_class": "JiggleBone", "name": name or bone, "jiggle_root_bone": bone}
+    node.update(params or {})
+    lst["children"].append(node)
+    return node
+
+
+def list_physics(doc: Document) -> Dict[str, List[str]]:
+    """``{"chains": [...], "jiggle": [...], "capsules": [...]}`` added by this module."""
+    out = {"chains": [], "jiggle": [], "capsules": []}
+    sb = softbody(doc, create=False)
+    for c in (sb["children"] if sb else []):
+        if isinstance(c, dict) and c.get("_class") == "Folder" and c.get("name") == PHYSICS_FOLDER:
+            for n in c["children"]:
+                key = {"ClothChain": "chains", "ClothShapeCapsule": "capsules"}.get(n.get("_class"))
+                if key:
+                    out[key].append(n.get("name", ""))
+    lst = find_list(doc, "JiggleBoneList")
+    out["jiggle"] = [c.get("jiggle_root_bone", "") for c in (lst["children"] if lst else [])]
+    return out
+
+
 # --------------------------------------------------------------------------- inspection helpers
 def mesh_files(doc: Document) -> List[str]:
     """Unique DMX files referenced by render meshes, in order."""

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import bpy
 
-from ..bl import groups
+from ..bl import groups, physics
 from ..core import __version__
 from . import state, update
 
@@ -151,6 +151,7 @@ class SOURCE2_PT_fit(_Panel, bpy.types.Panel):
         p = _p(context)
         col = self.layout.column()
         col.prop(p, "fit_scale")
+        col.prop(p, "keep_physics")
         row = col.row()
         row.scale_y = 1.3
         row.operator("source2.fit", text="FIT", icon="ARMATURE_DATA")
@@ -164,6 +165,35 @@ class SOURCE2_PT_fit(_Panel, bpy.types.Panel):
         col.label(text="Move bones, don't rename or delete them.", icon="INFO")
 
 
+class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
+    bl_label = "Hair & cloth physics"
+    bl_parent_id = "SOURCE2_PT_fit"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        p = _p(context)
+        col = self.layout.column()
+        arm = state.fit(False)
+        if arm is not None:
+            rows = physics.summary(arm)
+            col.label(text="%d chains, %d bones" % (len(rows), sum(r[2] for r in rows)), icon="PHYSICS")
+        col.operator("source2.physics_detect", icon="FILE_REFRESH")
+        col.prop(p, "phys_kind")
+        row = col.row(align=True)
+        row.operator("source2.physics_tag", text="Simulate")
+        row.operator("source2.physics_rigid", text="Rigid")
+        row.operator("source2.physics_remove", text="", icon="TRASH")
+        row = col.row(align=True)
+        row.prop(p, "phys_count")
+        row.operator("source2.physics_add", text="Add chain", icon="ADD")
+        row = col.row(align=True)
+        row.prop(p, "smooth_cloth")
+        row.operator("source2.physics_smooth", text="", icon="MOD_SMOOTH")
+        col.prop(p, "phys_stiffness")
+        col.prop(p, "cloth_collision")
+        col.prop(p, "jiggle_mode")
+
+
 class SOURCE2_PT_weights(_Panel, bpy.types.Panel):
     bl_label = "4. Weights"
     bl_parent_id = "SOURCE2_PT_main"
@@ -173,10 +203,12 @@ class SOURCE2_PT_weights(_Panel, bpy.types.Panel):
         col = self.layout.column()
         col.prop(p, "bind_method")
         col.prop(p, "match_proportions")
+        col.prop(p, "loose_hands")
         row = col.row()
         row.scale_y = 1.3
         row.operator("source2.bind", text="BIND", icon="MOD_ARMATURE")
         col.operator("source2.weapon", icon="TOOL_SETTINGS")
+        col.operator("source2.hide_part", icon="HIDE_ON")
         grid = col.grid_flow(columns=3, align=True)
         grid.operator("source2.rebind", text="REB")
         grid.operator("source2.paint", text="PAINT", icon="BRUSH_DATA")
@@ -243,6 +275,7 @@ class SOURCE2_PT_build(_Panel, bpy.types.Panel):
         row.operator("source2.refresh_build", text="", icon="FILE_REFRESH")
         if len(p.mesh_rows):
             col.template_list("SOURCE2_UL_parts", "", p, "mesh_rows", p, "part_index", rows=4)
+        col.prop(p, "keep_shape")
         col.prop(p, "install")
         row = col.row()
         row.scale_y = 1.5
@@ -294,6 +327,6 @@ class SOURCE2_PT_material(bpy.types.Panel):
 
 
 CLASSES = (SOURCE2_UL_heroes, SOURCE2_UL_clips, SOURCE2_UL_issues, SOURCE2_UL_parts, SOURCE2_UL_mods,
-           SOURCE2_PT_main, SOURCE2_PT_settings, SOURCE2_PT_hero, SOURCE2_PT_model, SOURCE2_PT_fit,
+           SOURCE2_PT_main, SOURCE2_PT_settings, SOURCE2_PT_hero, SOURCE2_PT_model, SOURCE2_PT_fit, SOURCE2_PT_physics,
            SOURCE2_PT_weights, SOURCE2_PT_anim, SOURCE2_PT_check, SOURCE2_PT_build, SOURCE2_PT_mods,
            SOURCE2_PT_material)

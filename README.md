@@ -66,6 +66,7 @@ It sorts out the annoying stuff for you:
 - **Missing textures get found.** Downloaded files often point at someone else's computer. It looks for the
   texture next to the model instead.
 - **Props come along.** Loose pieces like a staff or a hat get attached to the nearest bone so they move with the model.
+- **MikuMikuDance models work too.** Japanese bone names (`腕`, `ひじ`, `足首`...) are recognised like the others.
 - **Any size, any direction.** A model that's huge, tiny, below the floor or facing backwards gets fixed automatically.
   Even rigs with left and right mixed up in the bone names get spotted (it checks which way the shoes point).
 
@@ -82,6 +83,24 @@ isn't touched, only its overall size. Untick *Fit to the hero* to keep it exactl
 Click **FIT**. A copy of the hero's skeleton (`<hero>_fit`) gets placed inside your model: hips in the hips, elbows
 in the elbows, and so on. Your model stays exactly as it is. The skeleton is what moves to fit it.
 
+**Hair, skirts, coats and jiggle.** With *Keep hair & cloth bones (physics)* ticked, FIT also keeps your model's
+own hair, skirt, coat, sleeve, ribbon and soft-body bones. They're added to the fit skeleton as extra bones (the
+hero's own bones are never touched), BIND keeps their weights, and Build turns them into Deadlock cloth chains, so
+they swing in game. Bones that just hold a part in place (a skirt's parent bone, for example) stay rigid.
+
+Open **Hair & cloth physics** under this panel to adjust:
+
+| Button | Does |
+|---|---|
+| **Find the model's physics bones** | Looks for them again (press BIND afterwards). |
+| **Simulate / Rigid** | Select added bones in Pose mode: make them one chain of the chosen *Kind*, or stop simulating them. |
+| **Remove** (bin) | Deletes the selected chains. Their weights go back to the bone they hung from. |
+| **Add chain** | Your model has no hair bones? Select a bone, pick how many bones you want, add a chain and paint it. |
+| **Smooth cloth weights** | How many times BIND blends the weights of skirts, coats and sleeves between their chains, so they bend as one surface instead of stiff strips. The button next to it smooths once more (selected bones, or all of them). |
+| **Stiffness** | How strongly hair and cloth hold their shape. |
+| **Skirt & coat collide with the legs** | Build fits collision capsules to your model's legs. |
+| **Jiggle** | Soft-body bones as short cloth chains (default) or as ModelDoc jiggle bones. |
+
 Then check the bones and nudge any that are off:
 
 - **SNAP**: make a fit bone active, then select some vertices of your model in Edit Mode (say, around the elbow)
@@ -91,8 +110,8 @@ Then check the bones and nudge any that are off:
 - **XRAY**: see the bones through the model.
 - **HIDE**: hides the extra helper bones so you only see the main ones.
 
-> Move bones, but don't rename, delete or re-parent them. The game needs every bone, with the same names.
-> **VALID** warns you if something's off.
+> Move bones, but don't rename, delete or re-parent the hero's bones. The game needs every one of them, with the
+> same names. Bones added for physics are yours to edit. **VALID** warns you if something's off.
 
 ### 4. Weights
 
@@ -102,15 +121,25 @@ Pick how to weight your model, then click **BIND**:
 - **Copy from the hero**: borrows the weights from the hero's body.
 - **Blender auto-weights**: let Blender work them out from scratch.
 
-**BIND also gives your model the hero's limb lengths** (untick *Match the hero's bone lengths* to turn it off). In
-Deadlock every joint sits where the hero's own animations put it, so if your model's arms are longer than the
-hero's, the forearm would end up floating away from the upper arm. BIND stretches or shortens each part along its
-bone so everything stays joined. Your model ends up with the hero's proportions: that's the price of using the
-hero's animations.
+**Your model keeps its own shape.** In Deadlock every hero bone sits where the hero's animations put it, at the
+hero's bone lengths. So Build (with *Keep the model's proportions* ticked, the default) gives your model a second
+set of bones with its own lengths that only copy the *rotations* of the hero's bones. A short neck stays short and
+long legs stay long, while the body still follows every animation. Effects that are attached to the hero's bones
+(weapon, hand glow) stay where the hero has them, so they can sit a little off a model with very different arms.
+
+*Loose hands* makes the fingers follow the hand instead of the hero's finger animation: handy for hands hidden in
+long sleeves or mittens.
+
+Prefer the old way? Tick *Match the hero's bone lengths* (and untick *Keep the model's proportions* in Build): BIND
+then reshapes your model to the hero's limb lengths instead.
 
 **Your own weapon.** Got a staff, sword or wand? Select it after BIND and click *Use selected as weapon*. It goes
 where the hero's weapon goes (in their hand, with their weapon effects), and Build replaces the hero's weapon with
 it. In the bind pose it sits at the hero's feet; the animations put it in the hand.
+
+**Hide a covered part.** A hand that pokes through a long sleeve, a body under armour: select its bone on the fit
+skeleton and click *Delete the selected bones' faces*. Bones added for physics are left alone, so a cuff hanging
+from that hand stays.
 
 Then clean up (they work on the active mesh: the selected vertices in Edit / Weight Paint mode, else all of them):
 
@@ -129,8 +158,12 @@ Then clean up (they work on the active mesh: the selected vertices in Edit / Wei
 Click refresh to list every animation the hero has in the game (often 300 or more), search for one (`run`, `idle`,
 `melee`, `ability`…), pick it and click **Load & play**. The first time a clip is used it's pulled from the game.
 
-- **Game-accurate** shows exactly what you'll see in Deadlock. Use this one to check your weights.
-- **Rotation only** keeps your model's own proportions, which is handy for spotting weight problems in isolation.
+- **Rotation only** keeps your model's own proportions: this is what you'll see in Deadlock with *Keep the
+  model's proportions* ticked.
+- **Game-accurate** shows the model at the hero's bone lengths: what you'll see with that option unticked.
+
+Tagged hair chains swing during Blender clip playback using a damped spring. Other cloth and collisions
+use Deadlock's runtime solver and must be checked in game.
 
 When you're done, click **POSE** to snap back to the starting pose.
 
@@ -182,7 +215,8 @@ touches or overwrites anyone else's mods.
 
 - Some animations are "layers" that sit on top of others in game. In the preview they play on their own, so they can look a bit odd.
 - Auto-weights are only a starting point. Expect to paint a bit.
-- Your model takes on the hero's limb lengths (see Weights). Pick a hero whose build is close to your model's for the best look.
+- With *Keep the model's proportions*, feet and hands can end up slightly off the ground or the weapon when your model's limbs are much longer or shorter than the hero's. Pick a hero whose build is close to your model's for the best look.
+- Cloth chains hang from single bones, so a part driven by one bone (a stiff cuff, a hat feather) swings as one piece.
 - Windows only (the game tools are Windows programs).
 
 Source2Viewer-CLI (MIT) is bundled for extracting heroes and animations. The add-on is GPL-3.0-or-later, as

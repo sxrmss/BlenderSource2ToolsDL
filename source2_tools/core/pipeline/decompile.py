@@ -21,6 +21,20 @@ __all__ = ["decompile_hero_model", "extract_hero_materials", "decompile_material
            "list_hero_material_paths", "read_vmat_textures", "extract_files", "ToolError"]
 
 
+def find_hero_vmdl(hero_dir, code):
+    """Locate a decompiled hero even when the asset folder differs from its codename."""
+    matches = []
+    for folder, _, files in os.walk(os.path.join(hero_dir, "models")):
+        canonical = os.path.basename(folder).casefold() == code.casefold()
+        for name in files:
+            low = name.casefold()
+            if low == code.casefold() + ".vmdl":
+                matches.append((0 if canonical else 1, os.path.join(folder, name)))
+            elif canonical and low.startswith(code.casefold() + "_") and low.endswith(".vmdl") and "_lod" not in low:
+                matches.append((2, os.path.join(folder, name)))
+    return min(matches)[1] if matches else ""
+
+
 def _norm_model(model_path: str, ext: str = "vmdl_c") -> str:
     p = model_path.replace("\\", "/").lstrip("/")
     for e in (".vmdl_c", ".vmdl"):

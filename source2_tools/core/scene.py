@@ -76,6 +76,18 @@ def euler_to_quat(pitch_y: float, yaw_z: float, roll_x: float) -> Quat:
     )
 
 
+def quat_to_euler(q: Quat) -> Tuple[float, float, float]:
+    """Quaternion -> Source QAngle ``(pitch, yaw, roll)`` in degrees (inverse of :func:`euler_to_quat`)."""
+    x, y, z, w = quat_normalize(q)
+    m11 = 2.0 * (w * w + x * x) - 1.0
+    m12 = 2.0 * (x * y + w * z)
+    m13 = 2.0 * (x * z - w * y)
+    m23 = 2.0 * (y * z + w * x)
+    m33 = 2.0 * (w * w + z * z) - 1.0
+    return (math.degrees(math.asin(max(-1.0, min(1.0, -m13)))), math.degrees(math.atan2(m12, m11)),
+            math.degrees(math.atan2(m23, m33)))
+
+
 # --------------------------------------------------------------------------- data classes
 @dataclass
 class Bone:

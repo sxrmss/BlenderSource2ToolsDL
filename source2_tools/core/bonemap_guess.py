@@ -1,7 +1,8 @@
 """Guess a bone map {custom bone: hero bone} for rigs that don't use Source / ValveBiped names (pure python).
 
 Works from the bone names (Blender ``arm.l`` / ``upper_arm.L``, Mixamo ``mixamorig:LeftUpLeg``, Unreal / 3ds Max
-``upperarm_l`` / ``Bip01 L Thigh``, short ``armu.l`` / ``legd.r`` ...) plus the shape of the skeleton:
+``upperarm_l`` / ``Bip01 L Thigh``, short ``armu.l`` / ``legd.r``, MikuMikuDance ``腕.L`` / ``左ひじ`` ...) plus the
+shape of the skeleton:
 
 * the pelvis is the joint where both legs start (whatever it is called);
 * spine / chest / torso joints between the pelvis and the head are matched to the hero's spine joints by height;
@@ -14,6 +15,7 @@ nearest mapped parent.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Dict, Iterable, List, Optional
 
 from . import scene as S
@@ -33,6 +35,37 @@ CORE = ("pelvis", "spine_0", "spine_1", "spine_2", "spine_3", "neck_0", "head", 
         "leg_upper_R", "leg_lower_L", "leg_lower_R", "ankle_L", "ankle_R")
 
 
+# MikuMikuDance (PMX / PMD) bone names -> the English words the classifier knows.  Longest first, so 足首 (ankle)
+# wins over 足 (leg) and 手首 (wrist) over 首 (neck).  Words that are not here (前髪, スカート ...) stay as they are.
+_MMD = (("全ての親", "master"), ("センター", "center"), ("グルーブ", "groove"), ("下半身", "pelvis"),
+        ("上半身", "spine"), ("手首", "hand"), ("足首", "foot"), ("つま先", "toe"), ("爪先", "toe"), ("親指", "thumb"),
+        ("人指", "index"), ("人差指", "index"), ("中指", "middle"), ("薬指", "ring"), ("小指", "pinky"),
+        ("ひじ", "forearm"), ("肘", "forearm"), ("ひざ", "calf"), ("膝", "calf"), ("両目", "botheyes"),
+        ("ダミー", "dummy"), ("首", "neck"), ("頭", "head"), ("肩", "shoulder"), ("腕", "upperarm"), ("足", "thigh"),
+        ("目", "eye"), ("捩", "twist"), ("先", "end"), ("左", "l"), ("右", "r"))
+_MMD_RE = re.compile("|".join(re.escape(k) for k, _v in _MMD))
+_MMD_WORD = dict(_MMD)
+_CJK = re.compile("[぀-ヿ㐀-鿿]")
+
+
+def translate_mmd(name: str) -> str:
+    """MikuMikuDance bone names in English words (``左ひじ`` -> ``l forearm``, ``上半身2`` -> ``spine 2``); full-width
+    letters / digits become ASCII.  Names without Japanese text are returned unchanged."""
+    if not _CJK.search(name):
+        return name
+    name = mmd_deform_source(name)
+    return _MMD_RE.sub(lambda m: " %s " % _MMD_WORD[m.group(0)], name)
+
+
+def mmd_deform_source(name):
+    """Canonical limb driven by an MMD semi-standard deform bone."""
+    normalized = unicodedata.normalize("NFKC", name)
+    m = re.fullmatch(r"(.*[左右])(足首|足|ひざ|膝)D", normalized, re.IGNORECASE)
+    if m:
+        return m[1] + m[2]
+    return re.sub(r"([左右])足先EX$", r"\1つま先", normalized, flags=re.IGNORECASE)
+
+
 def clean_name(name: str) -> str:
     """Readable bone name: FBX escapes decoded (``armuFBXASC046l`` -> ``armu.l``), namespace / path removed."""
     name = _FBX.sub(lambda m: chr(int(m.group(1))), name)
@@ -41,7 +74,7 @@ def clean_name(name: str) -> str:
 
 def _tokens(name: str):
     """(side "L"/"R"/None, [lower-case tokens without side / prefixes])."""
-    n = clean_name(name)
+    n = translate_mmd(clean_name(name))
     n = n.split(":")[-1] if ":" in n and not n.lower().startswith("mixamorig") else n.replace(":", " ")
     n = _CAMEL.sub(" ", n)
     toks = [t.lower() for t in _SEP.split(n) if t]
@@ -59,7 +92,8 @@ def _tokens(name: str):
 
 
 _HELPER_WORDS = {"weapon", "target", "ik", "fk", "ctrl", "control", "pole", "attach", "attachment", "prop", "aim",
-                 "helper", "twist", "roll", "end", "nub", "tip", "null", "socket", "ikt", "pv", "offset"}
+                 "helper", "twist", "roll", "end", "nub", "tip", "null", "socket", "ikt", "pv", "offset", "dummy",
+                 "shadow"}
 _NUM = re.compile(r"^(.*?)(\d+)$")
 
 
@@ -139,9 +173,13 @@ def guess_bone_map(skel: S.Skeleton, hero_names: Iterable[str]) -> Dict[str, str
         if b.parent >= 0:
             children[b.parent].append(i)
     info = []
+    bone_names = {b.name for b in skel.bones}
     for i, b in enumerate(skel.bones):
         side, toks = _tokens(b.name)
         cls = None
+        canonical = mmd_deform_source(b.name)
+        if canonical != b.name and canonical in bone_names:
+            toks = []  # the motion bone places the fit joint; its deform copy shares its weights
         if _HELPER_WORDS.intersection(toks):    # IK targets, weapon / attachment helpers, twist, ends
             toks = []
         for k in range(len(toks)):              # unknown leading words (rig / character prefixes) are dropped
@@ -238,11 +276,17 @@ def guess_bone_map(skel: S.Skeleton, hero_names: Iterable[str]) -> Dict[str, str
     if pelvis is not None and head is not None:
         path = []
         p = skel.bones[head].parent
-        while p >= 0 and p != pelvis:
+        # up to the pelvis, or to the joint the pelvis also hangs from (MMD: upper and lower body are siblings)
+        above = set()
+        q = skel.bones[pelvis].parent
+        while q >= 0:
+            above.add(q)
+            q = skel.bones[q].parent
+        while p >= 0 and p != pelvis and p not in above:
             path.append(p)
             p = skel.bones[p].parent
         path.reverse()
-        if p == pelvis and path:
+        if (p == pelvis or p in above) and path:
             necks = [i for i in path if info[i][1] and info[i][1][0] == "neck"]
             if not necks and len(path) >= 2 and any(
                     out.get(c, "").startswith("clavicle_") for c in children[path[-2]]):
