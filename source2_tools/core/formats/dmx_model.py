@@ -228,6 +228,10 @@ def _read_mesh(sc, dag, shape, cpos, crot, jl_map, mat_key):
             positions.append((cpos[0] + r[0], cpos[1] + r[1], cpos[2] + r[2]))
     nrm_vals, nrm_idx, _ = _stream(vd, "normal")
     uv_vals, uv_idx, _ = _stream(vd, "uv")
+    colors = vd.get("color$0")
+    color_indices = vd.get("color$0Indices")
+    if vd.type_of("color$0") == "color_array":
+        colors = [tuple(c / 255 for c in rgba) for rgba in colors]
     flip = bool(vd.get("flipVCoordinates", False))
     if nrm_vals is not None and not ident:
         nrm_vals = [S.quat_rotate(crot, n) for n in nrm_vals]
@@ -262,6 +266,9 @@ def _read_mesh(sc, dag, shape, cpos, crot, jl_map, mat_key):
             if len(poly) >= 3:
                 faces.append(tuple([pos_idx[k] for k in poly] if pos_idx is not None else poly))
                 fmats.append(mi)
+                if colors:
+                    mesh.corner_colors.extend(colors[color_indices[k] if color_indices is not None else k]
+                                              for k in poly)
                 if nrm_vals is not None:
                     normals.extend([nrm_vals[nrm_idx[k] if nrm_idx is not None else k] for k in poly])
                 if uv_vals is not None:

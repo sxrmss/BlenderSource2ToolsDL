@@ -6,7 +6,7 @@ import os
 
 import bpy
 
-from ..bl import groups, hero_workflow as hw, textures, validate
+from ..bl import groups, hero_workflow as hw, shader_preview, textures, validate
 from . import state
 
 
@@ -152,5 +152,28 @@ class SOURCE2_OT_checker(bpy.types.Operator):
         return state.run(self, "Checker", go)
 
 
-CLASSES = (SOURCE2_OT_validate, SOURCE2_OT_check_uvs, SOURCE2_OT_select_issue, SOURCE2_OT_hero_textures,
+class SOURCE2_OT_shader_preview(bpy.types.Operator):
+    """Render the current pose from this view using an approximation of Deadlock's hero material"""
+    bl_idname = "source2.shader_preview"
+    bl_label = "Preview Deadlock shaders"
+
+    @classmethod
+    def poll(cls, context):
+        return context.area and context.area.type == "VIEW_3D"
+
+    def execute(self, context):
+        def go():
+            meshes = state.selected_meshes(context) or _check_meshes(context)
+            rotation = context.space_data.region_3d.view_rotation.copy()
+            with state.progress("Deadlock shader preview"):
+                image, notes = shader_preview.render(context, meshes, rotation)
+            context.area.type = "IMAGE_EDITOR"
+            context.area.spaces.active.image = image
+            for note in notes:
+                self.report({"WARNING"}, note)
+            return "Deadlock shader preview • Shift+F5 returns to the 3D View"
+        return state.run(self, "Shader preview", go)
+
+
+CLASSES = (SOURCE2_OT_shader_preview, SOURCE2_OT_validate, SOURCE2_OT_check_uvs, SOURCE2_OT_select_issue, SOURCE2_OT_hero_textures,
            SOURCE2_OT_uv_editor, SOURCE2_OT_uv_snapshot, SOURCE2_OT_checker)

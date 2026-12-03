@@ -260,6 +260,7 @@ class SOURCE2_PT_check(_Panel, bpy.types.Panel):
         grid.operator("source2.uv_editor", text="UV Editor")
         grid.operator("source2.uv_snapshot", text="Snapshot")
         grid.operator("source2.checker", text="Checker")
+        col.operator("source2.shader_preview", icon="SHADING_RENDERED")
 
 
 class SOURCE2_PT_build(_Panel, bpy.types.Panel):

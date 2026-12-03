@@ -175,6 +175,17 @@ When you're done, click **POSE** to snap back to the starting pose.
 - **UV Editor**, **Snapshot** (saves the UV layout as PNGs to paint over) and **Checker** (a checker pattern so
   stretched UVs jump out; click again to turn it off).
 
+- **Preview Deadlock shaders** renders the selected meshes in their current pose from the viewport angle.
+  With an empty mesh selection it uses the bound swap or custom model. Orbit the view or change a setting
+  under **Material Properties → Source2 (Deadlock look)** and run it again to compare. The studio render
+  builds its EEVEE material directly from Blender nodes. For imported heroes, click **Hero textures** first
+  to load their stock shadow tint, ambient occlusion, roughness, metalness, rim and emission maps where
+  available. Re-import older hero meshes to include their painted vertex colors. Custom materials
+  use the build's texture inputs and material settings.
+  The preview opens in the Image Editor. Press **Shift+F5** over the image
+  to return to the 3D View. Deadlock runs the compiled
+  shader with its own map lighting, outlines and status effects, so check the final appearance in-game.
+
 Warnings are things to look at, not always things to fix.
 
 **How each material looks in Deadlock** is set in **Properties → Material → Source2**: transparency (cut-outs for

@@ -20,6 +20,7 @@ from . import convert, groups, rig
 MAT_NAME, MAT_PATH = "s2_material_name", "s2_material_path"
 MESH_PROP = "s2_mesh_name"
 MAX_NAME = 63
+HERO_COLOR_LAYER = "Source2 Vertex Color"
 
 
 def short(name, default="node"):
@@ -122,6 +123,9 @@ def create_mesh(mesh, collection, materials, arm_obj=None, bone_names=None):
     me = bpy.data.meshes.new(short(mesh.name, "mesh"))
     me.from_pydata(pos, [], [tuple(f) for f in mesh.faces])
     nloops = len(me.loops)
+    if mesh.corner_colors and len(mesh.corner_colors) == nloops:
+        attr = me.color_attributes.new(name=HERO_COLOR_LAYER, type="BYTE_COLOR", domain="CORNER")
+        attr.data.foreach_set("color_srgb", [c for rgba in mesh.corner_colors for c in rgba])
     if mesh.uvs and len(mesh.uvs) == nloops:
         uvl = me.uv_layers.new(name="UVMap")
         uvl.data.foreach_set("uv", [c for uv in mesh.uvs for c in uv])

@@ -70,6 +70,15 @@ class RegisterTests(_Base):
         self.assertEqual(bpy.ops.source2.bind(), {"CANCELLED"})
         self.assertEqual(bpy.ops.source2.build(), {"CANCELLED"})
 
+    def test_shader_preview_button_opens_image(self):
+        bpy.ops.mesh.primitive_cube_add()
+        bpy.context.object.data.materials.append(bpy.data.materials.new("Skin"))
+        area = next(a for a in bpy.context.screen.areas if a.type == "VIEW_3D")
+        with bpy.context.temp_override(area=area):
+            self.assertEqual(bpy.ops.source2.shader_preview(), {"FINISHED"})
+        self.assertEqual(area.type, "IMAGE_EDITOR")
+        self.assertTrue(area.spaces.active.image.packed_file)
+
     def test_material_panel_settings(self):
         mat = bpy.data.materials.new("m")
         mp = mat.source2

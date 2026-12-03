@@ -28,6 +28,8 @@ __all__ = ["resolve_meshes", "list_materials", "set_color_texture", "set_normal_
            "selected_faces", "CheckItem", "MaterialRow"]
 
 PROP_HERO_TEX = "s2_hero_texture"
+PROP_HERO_VMAT = "s2_hero_vmat"
+PROP_HERO_TEX_ROOT = "s2_hero_texture_root"
 PROP_CHECKER_NODE = "s2_checker_node"       # on a material: name of its temporary checker node
 PROP_CHECKER_COLOR = "s2_checker_color"     # on a material: its constant colour before the checker
 CHECKER_IMAGE = "s2_uv_checker"
@@ -525,6 +527,8 @@ def load_hero_textures(hero, deadlock_root=None, normals=False, force=False, log
             missing.append(m)
             continue
         tex = decompile.read_vmat_textures(v)
+        m[PROP_HERO_VMAT] = v
+        m[PROP_HERO_TEX_ROOT] = out_dir
         colp = tex.get("TextureColor1", "")
         png = os.path.join(out_dir, *colp.split("/")) if colp.lower().endswith((".png", ".tga")) else ""
         if png and os.path.isfile(png):
