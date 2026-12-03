@@ -48,7 +48,7 @@ def _local(parent_world, world):
 
 
 def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = (), root: str = "pelvis",
-                     ground: bool = True) -> List[Twin]:
+                     ground: bool = True, native_cloth: Iterable[str] = ()) -> List[Twin]:
     """Rewrite ``scene`` (meshes skinned to a fitted copy of the hero skeleton) IN PLACE as described above.
 
     ``hero``: the hero's own skeleton (same bone names).  ``extra``: names of bones that are not hero bones
@@ -61,6 +61,7 @@ def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = ()
     names = [b.name for b in sk.bones]
     extra = {e.lower() for e in extra}
     is_extra = [nm.lower() in extra for nm in names]
+    cloth = {name.lower() for name in native_cloth}
     hero_idx = {b.name.lower(): i for i, b in enumerate(hero.bones)}
     r = sk.index(root)
     if r < 0 or root.lower() not in hero_idx:
@@ -87,7 +88,8 @@ def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = ()
             p = sk.bones[i].parent
             if p >= 0 and below[p]:
                 needed[p] = True
-    twin_of = [i for i in range(n) if needed[i] and not is_extra[i] and names[i].lower() in hero_idx]
+    twin_of = [i for i in range(n) if needed[i] and not is_extra[i] and names[i].lower() in hero_idx
+               and names[i].lower() not in cloth]
     if not twin_of:
         return []
 
@@ -122,7 +124,7 @@ def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = ()
         q = delta[i]
         xf[i] = (q, _sub(pos[i], S.quat_rotate(q, fit_w[i][0])))
     for i in range(n):
-        if is_extra[i]:
+        if is_extra[i] or names[i].lower() in cloth:
             a = sk.bones[i].parent
             while a >= 0 and a not in xf:
                 a = sk.bones[a].parent

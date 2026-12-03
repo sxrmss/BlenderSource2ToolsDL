@@ -20,6 +20,7 @@ settings that are lengths (stray radius, collision radius) scale with ``unit`` (
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -304,9 +305,12 @@ def detect_chains(skel: S.Skeleton, mapped: Iterable[str], weights: Optional[Dic
 # goal / goal_tip: pull towards the animated pose at the first simulated joint and at the tip (0 free, 1 rigid)
 # stray: how far a joint may drift, as a fraction of its distance from the chain root
 # radius: collision sphere in inches; 0 disables collision (the hero's capsules fit the hero, not the model)
+HAIR_SWING_RADIANS = 0.3
+# The end of a unit link moves by this chord when the preview swings through its limit.
+_HAIR_TRAVEL = 2.0 * math.sin(HAIR_SWING_RADIANS / 2.0)
 PRESETS: Dict[str, Dict[str, float]] = {
-    "hair":      {"goal": 0.30, "goal_tip": 0.12, "damping": 0.04, "gravity": 1.0, "stray": 0.60, "friction": 0.2,
-                  "radius": 0.0, "bend": 0.0},
+    "hair":      {"goal": 0.65, "goal_tip": 0.08, "damping": 0.02, "gravity": 0.65, "stray": _HAIR_TRAVEL, "friction": 0.05,
+                  "radius": 0.0, "bend": 0.15},
     "skirt":     {"goal": 0.35, "goal_tip": 0.22, "damping": 0.10, "gravity": 1.0, "stray": 0.40, "friction": 0.2,
                   "radius": 0.0, "bend": 0.0},
     "coat":      {"goal": 0.32, "goal_tip": 0.20, "damping": 0.12, "gravity": 1.0, "stray": 0.30, "friction": 0.2,
@@ -351,9 +355,9 @@ def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collid
     if collide and chain.kind in COLLIDE_RADIUS:
         pr["radius"] = COLLIDE_RADIUS[chain.kind]
         if chain.kind == "skirt":
-            # a skirt has to give way to a lifted thigh
-            pr["goal_tip"] *= 0.6
-            pr["stray"] *= 1.8
+            # The leg capsules supply displacement during a stride. Limit free swing at rest.
+            pr["stray"] *= 0.72
+            pr["damping"] = 0.18
     depth, dist = _depths(chain.joints)
     deepest = max(depth) or 1
     out = []
@@ -366,10 +370,12 @@ def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collid
             d["joint_parent"] = pj.name or pj.source
         d["simulate"] = bool(j.simulate)
         if not j.simulate:
+            # Pin the position, but let the weighted root aim at its simulated child.
             d["allow_rotation"] = True
         d.update({
             "goal_strength": round(goal, 4), "goal_damping": pr["damping"], "gravity_z": pr["gravity"],
-            "twist_relax": 1.0 if j.simulate else 0.0, "world_collision": False, "world_friction": 0.0,
+            "twist_relax": (0.18 if chain.kind == "hair" else 1.0) if j.simulate else 0.0,
+            "world_collision": False, "world_friction": 0.0,
             "ground_friction": 0.0, "collision_radius": round(pr["radius"], 4) if j.simulate else 0.0,
             "stray_radius": round(max(dist[k] / unit * pr["stray"], 0.25), 4) if j.simulate else 0.0,
             "stray_radius_stretchiness": 0.0, "friction": pr["friction"] if j.simulate else 0.0,

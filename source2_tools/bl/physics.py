@@ -79,11 +79,12 @@ def _bone_weights(meshes, arm):
 def detect(custom_arm, fit_arm, bone_map, meshes=None, kinds=None):
     """Chains of the custom rig worth simulating (``core.physics.detect_chains``).  Joint ``source`` names are the
     custom armature's Blender bone names; positions are Source space (inches).  Returns ``(chains, rigid)``."""
-    from . import skeleton_fit
     skel, names = exporter.collect_skeleton(custom_arm, world=True)
     for b, n in zip(skel.bones, names):
         b.name = n
-    mapped = set(skeleton_fit.resolve_mapping(fit_arm, custom_arm, skin_tools.as_bone_map(bone_map)).values())
+    # Several source joints can legitimately share one native physics bone.
+    _, fallback = skin_tools.resolve_joint_map(names, skin_tools.as_bone_map(bone_map), fit_arm, custom_arm)
+    mapped = set(names).difference(fallback)
     if meshes is None:
         col = groups.group_of(custom_arm)
         meshes = [m for m in (groups.meshes_of(col) if col is not None else [])
@@ -510,7 +511,6 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
         vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules))
         res["chains"] += 1
     if capsules and chains and meshes:
-        vmdl.remove_cloth_capsules(doc)
         by_source = {t.source: t for t in (twins or [])}
         for s2, p0, p1, r0, r1 in body_capsules(fit_arm, meshes):
             bone = s2

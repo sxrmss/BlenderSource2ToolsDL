@@ -229,6 +229,14 @@ def list_cloth_chains(doc: Document) -> List[str]:
     return [n.get("name", "") for n in kv3.walk(doc) if n.get("_class") == "ClothChain"]
 
 
+def cloth_joint_names(doc: Document):
+    """Joints whose motion the native cloth solver can drive. A fixed collision anchor
+    still takes its pose from animation and can use the model's fitted proportions."""
+    return {j["joint_name"] for n in kv3.walk(doc) if n.get("_class") == "ClothChain"
+            for j in n.get("chain", {}).get("joints", []) if j.get("joint_name")
+            and (j.get("simulate", True) or j.get("allow_rotation", False))}
+
+
 def remove_cloth(doc: Document, chains: Optional[Iterable[str]] = None, drop_softbody: bool = True) -> List[str]:
     """Remove ``ClothChain`` nodes (all, or the named ones).
 
@@ -376,7 +384,12 @@ def add_cloth_capsule(doc: Document, name: str, bone: str, point0, point1, radiu
                       radius1: Optional[float] = None) -> dict:
     """Add (or replace) a capsule the cloth collides with.  Points are in ``bone``'s local space (inches)."""
     kids = _physics_folder(doc)
-    kids[:] = [c for c in kids if not (c.get("_class") == "ClothShapeCapsule" and c.get("name") == name)]
+    # Stock capsules may live directly under Softbody or in another folder.
+    for parent in kv3.walk(softbody(doc)):
+        children = parent.get("children")
+        if children is not None:
+            children[:] = [c for c in children if not (c.get("_class") == "ClothShapeCapsule"
+                                                       and c.get("name") == name)]
     node = {
         "_class": "ClothShapeCapsule", "name": name, "parent_bone": bone,
         "cloth_collision_layer0": True, "cloth_collision_layer1": True, "cloth_collision_layer2": True,

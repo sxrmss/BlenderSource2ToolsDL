@@ -480,10 +480,21 @@ def add_physics(custom_col, hero_col, fit_arm, bone_map=None, kinds=None, log=No
         return out
     old = physics_map(custom_col)
     src = bone_map if bone_map is not None else _body_map_for(custom_col, hero_col)
-    base = {k: v for k, v in src.items() if k not in old}
+    base = {k: v for k, v in src.items() if old.get(k) != v}
     physics.remove_chains(fit_arm, None)
+    from ..core.pipeline import vmdl
+    path = hero_info(hero_col).get("vmdl")
+    native = {}
+    if path and os.path.isfile(path):
+        joint_names = {name.casefold(): name for name in vmdl.cloth_joint_names(vmdl.load(path))}
+        for b in custom_arm.data.bones:
+            target = joint_names.get(rig.s2_name(b).casefold())
+            if target and target in fit_arm.data.bones and b.name not in base and rig.s2_name(b) not in base:
+                native[b.name] = target
+    base.update(native)
     chains, rigid = physics.detect(custom_arm, fit_arm, base, kinds=kinds)
     extra = physics.add_to_fit(fit_arm, custom_arm, chains, base)
+    extra.update(native)
     groups.set_str(custom_col, ATTR_PHYS_MAP, json.dumps(extra))
     out.update(chains=chains, rigid=rigid, map=extra, bones=sum(len(c.joints) for c in chains))
     if chains:
@@ -567,7 +578,7 @@ def swap(custom_col, hero_col, bone_map="valvebiped_to_deadlock", meshes=None, m
     from . import skeleton_fit
     info = _require_info(hero_col)
     old_phys = physics_map(custom_col)
-    bm = {k: v for k, v in _load_bone_map(bone_map).items() if k not in old_phys}
+    bm = {k: v for k, v in _load_bone_map(bone_map).items() if old_phys.get(k) != v}
     phys = None
     cmeshes = list(meshes) if meshes else groups.meshes_of(custom_col)
     if not cmeshes:
@@ -778,7 +789,8 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                     a = groups.mesh_armature(m)
                     if a is not None:
                         extra.update(rig.s2_name(b) for b in physics.extra_bones(a))
-                twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra)
+                twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra,
+                                                     native_cloth=vmdl.cloth_joint_names(src_doc))
                 say("keep shape: %d bones follow the hero's animation at the model's own proportions" % len(twins))
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)

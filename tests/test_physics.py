@@ -88,11 +88,13 @@ def test_weighted_strand_can_branch():
 
 
 def test_joint_params():
-    chain = P.detect_chains(RIG, MAPPED)[0][0]
+    chain = next(ch for ch in P.detect_chains(RIG, MAPPED)[0] if ch.kind == "hair")
     for j in chain.joints:
         j.name = P.ascii_name(j.source or "tip")
     params = P.joint_params(chain)
     assert params[0]["simulate"] is False and "joint_parent" not in params[0]
+    assert params[0]["allow_rotation"] is True
+    assert all(j["simulate"] for j in params[1:])
     assert params[1]["joint_parent"] == params[0]["joint_name"]
     assert params[1]["goal_strength"] >= params[-1]["goal_strength"]
     assert params[1]["collision_layer_0"] is False
@@ -154,3 +156,22 @@ def test_keep_proportions():
     assert names[sk.bones[names.index("pelvis_fit")].parent] == "pelvis"
     assert scene.meshes[0].positions == [(0, 0, 45), (0, 0, 62), (0, 0, 66)]   # same orientations: shape kept
     assert [names[vw[0][0]] for vw in scene.meshes[0].weights] == ["pelvis_fit", "head_fit", "hair"]
+
+
+def test_native_cloth_keeps_runtime_weights():
+    from source2_tools.core import proportions
+    sk = skel([("pelvis", None, (0, 0, 0)), ("head", "pelvis", (0, 0, 12)), ("braid", "head", (0, 1, 10))])
+    scene = S.Scene(skeleton=sk)
+    scene.meshes.append(S.Mesh("strand", positions=[(0, 1, 9)], weights=[[(2, 1.0)]]))
+    twins = proportions.keep_proportions(scene, sk, native_cloth={"braid"})
+    assert "braid" not in {t.source for t in twins}
+    weighted_index = scene.meshes[0].weights[0][0][0]
+    assert scene.skeleton.bones[weighted_index].name == "braid"
+
+
+def test_fixed_cloth_anchors_can_keep_body_proportions():
+    doc = kv3.Document({"rootNode": {"_class": "RootNode", "children": []}})
+    vmdl.add_cloth_chain(doc, "thigh", [{"joint_name": "thigh", "simulate": False, "allow_rotation": False}])
+    vmdl.add_cloth_chain(doc, "earring", [{"joint_name": "earring", "simulate": False, "allow_rotation": True},
+                                         {"joint_name": "tip", "joint_parent": "earring", "simulate": True}])
+    assert vmdl.cloth_joint_names(doc) == {"earring", "tip"}

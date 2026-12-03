@@ -30,6 +30,7 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 from . import convert, groups, physics, rig
+from ..core.physics import HAIR_SWING_RADIANS
 
 PROP_ANIM = "s2_anim_name"       # on the armature object: name of the baked clip
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
@@ -223,8 +224,8 @@ def _hair_preview(bone, parent_poses, fps):
                 if direction.length > 1e-6:
                     swing = end.rotation_difference(direction)
                     angle = swing.angle
-                    if angle > 0.3:
-                        swing = Quaternion(swing.axis, 0.3)
+                    if angle > HAIR_SWING_RADIANS:
+                        swing = Quaternion(swing.axis, HAIR_SWING_RADIANS)
                     basis = swing.to_matrix().to_4x4()
         poses.append(frame @ basis)
         bases.append(basis)
