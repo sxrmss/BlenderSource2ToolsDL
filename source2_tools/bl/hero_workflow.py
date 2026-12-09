@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 import traceback
 
@@ -39,7 +40,8 @@ ATTR_SOURCE, ATTR_FIT, ATTR_MOD = "s2_source", "s2_fit", "s2_mod_name"
 ATTR_PHYS_MAP = "s2_phys_map"        # JSON {custom bone: physics bone added to the fit skeleton} on a custom collection
 ADDON_PREFIX = "dlblend_"
 _LOADERS = {".dmx": ("dmx_model", "load_scene"), ".smd": ("smd", "read_smd"), ".mdl": ("mdl", "load_scene")}
-SUPPORTED = tuple(sorted(set(_LOADERS) | set(model_import.BLENDER_EXTS)))
+COMPILED_EXTS = (".vmdl_c", ".vpk")         # converted to glTF by core.pipeline.model_convert
+SUPPORTED = tuple(sorted(set(_LOADERS) | set(model_import.BLENDER_EXTS) | set(COMPILED_EXTS)))
 
 
 class WorkflowError(RuntimeError):
@@ -310,9 +312,16 @@ def list_available_heroes(workspace_root, deadlock_root=None, s2v=None, include_
 
 
 # --------------------------------------------------------------------------- custom model
-def load_custom_scene(path, log=None, tex_cache=None):
+def load_custom_scene(path, log=None, tex_cache=None, model=None):
+    """Read a model file as a ``scene.Scene``.  ``model``: which ``.vmdl_c`` of a ``.vpk`` to read."""
     import importlib
     ext = os.path.splitext(path)[1].lower()
+    if ext in COMPILED_EXTS:
+        from ..core.pipeline import model_convert
+        out = os.path.join(tex_cache or tempfile.mkdtemp(prefix="s2model_"), "source2")
+        _say(log, "converting %s with Source2Viewer" % (model or os.path.basename(path)))
+        path = model_convert.to_glb(path, out, model=model)
+        ext = ".glb"
     if ext in model_import.BLENDER_EXTS:
         return model_import.load_scene(path, log=log, tex_cache=tex_cache)
     if ext not in _LOADERS:
@@ -349,14 +358,15 @@ def _load_bone_map(name_or_map):
 
 
 def import_custom_model(path, hero_col, bone_map_name="valvebiped_to_deadlock", fit=True, log=None,
-                        progress=None, rotate_z=None, name=None, omit_outline=False):
+                        progress=None, rotate_z=None, name=None, omit_outline=False, model=None):
     """Load a model, convert its textures, turn / size / place it like the hero and import it as
-    ``<model>_custom``.  Returns dict(group, armature, meshes, fit, scene)."""
+    ``<model>_custom``.  ``model``: which ``.vmdl_c`` of a ``.vpk`` to import.
+    Returns dict(group, armature, meshes, fit, scene)."""
     info = _require_info(hero_col)
-    stem = sanitize_name(name or os.path.splitext(os.path.basename(path))[0])
+    stem = sanitize_name(name or os.path.splitext(os.path.basename(model or path))[0])
     tex_dir = os.path.join(info["workspace"], info["codename"], "textures", stem)
-    _step(progress, 0.05, "Reading %s" % os.path.basename(path))
-    scene = load_custom_scene(path, log=log, tex_cache=tex_dir)
+    _step(progress, 0.05, "Reading %s" % os.path.basename(model or path))
+    scene = load_custom_scene(path, log=log, tex_cache=tex_dir, model=model)
     _step(progress, 0.3, "Converting textures")
     flags = _resolve_source1_textures(scene, path, tex_dir, log)
     fit_res, used_map = None, {}

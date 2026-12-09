@@ -170,6 +170,28 @@ class WorkflowUITests(_Base):
         self.assertEqual([c.clip for c in p.clips], ["idle", "run_n"])
         self.assertEqual(p.clip_index, 1)
 
+    def test_import_compiled_model_from_a_mod(self):
+        from source2_tools.core.formats import vpk
+        from source2_tools.core.pipeline import paths
+        dl, s2v = paths.find_deadlock(), paths.find_source2viewer()
+        if not dl or not s2v:
+            self.skipTest("Deadlock / Source2Viewer not found")
+        p = bpy.context.scene.source2
+        p.deadlock_root = dl
+        bpy.ops.source2.import_hero(code="necro")
+        mod = os.path.join(self.ws, "pak09_dir.vpk")
+        rel = "models/heroes_wip/necro/necro.vmdl_c"
+        vpk.write_vpk(mod, {rel: vpk.VpkReader(paths.deadlock_pak01(dl)).read(rel)})
+        self.assertEqual(bpy.ops.source2.import_model(filepath=mod), {"FINISHED"})
+        cust = groups.find_group("custom")
+        self.assertIsNotNone(cust)
+        self.assertEqual(p.mod_name, "necro")
+        meshes = groups.meshes_of(cust)
+        self.assertTrue(meshes)
+        self.assertTrue(any(n.type == "TEX_IMAGE" and n.image for m in meshes for s in m.material_slots
+                            if s.material and s.material.node_tree for n in s.material.node_tree.nodes))
+        self.assertEqual(bpy.ops.source2.fit(), {"FINISHED"})
+
     @unittest.skipUnless(os.environ.get("S2_SLOW"), "full build: set S2_SLOW=1 (runs Valve's compiler)")
     def test_full_build_without_install(self):
         from source2_tools.core.pipeline import paths

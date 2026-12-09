@@ -5,12 +5,12 @@ import os
 import webbrowser
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
 from ..bl import groups, hero_workflow as hw
 from ..core import physics
-from ..core.pipeline import package, paths
+from ..core.pipeline import model_convert, package, paths
 from . import state, update
 
 
@@ -161,19 +161,52 @@ class SOURCE2_OT_import_model(bpy.types.Operator, ImportHelper):
     bl_label = "Import model"
 
     filter_glob: StringProperty(default="*" + ";*".join(hw.SUPPORTED), options={"HIDDEN"})
+    model: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
 
     def execute(self, context):
         p = _props(context)
 
         def go():
             hero = state.hero()
+            if self.filepath.lower().endswith(".vpk") and not self.model:
+                models = model_convert.list_vpk_models(self.filepath)
+                if not models:
+                    raise state.UserError("%s holds no model (.vmdl_c)." % os.path.basename(self.filepath))
+                if len(models) > 1:
+                    bpy.ops.source2.import_vpk_model("INVOKE_DEFAULT", filepath=self.filepath)
+                    return "Pick the model to import"
+                self.model = models[0]
             with state.progress("Import model") as pr:
                 res = hw.import_custom_model(self.filepath, hero, state.DEFAULT_MAP, fit=p.import_fit,
-                                              log=state.log_to(self), progress=pr, omit_outline=p.omit_outline)
+                                              log=state.log_to(self), progress=pr, omit_outline=p.omit_outline,
+                                              model=self.model or None)
             if not p.mod_name:
-                p.mod_name = os.path.splitext(os.path.basename(self.filepath))[0]
+                p.mod_name = os.path.splitext(os.path.basename(self.model or self.filepath))[0]
             return "Imported %s (%d meshes)" % (res["group"].name, len(res["meshes"]))
         return state.run(self, "Import model", go)
+
+
+_VPK_ITEMS = []     # Blender needs the enum strings kept alive
+
+
+def _vpk_models(self, context):
+    _VPK_ITEMS[:] = [(m, m.rsplit("/", 1)[-1], m) for m in model_convert.list_vpk_models(self.filepath)]
+    return _VPK_ITEMS
+
+
+class SOURCE2_OT_import_vpk_model(bpy.types.Operator):
+    """Pick which model of the mod (.vpk) to import"""
+    bl_idname = "source2.import_vpk_model"
+    bl_label = "Import model from mod"
+
+    filepath: StringProperty(options={"HIDDEN"})
+    model: EnumProperty(name="Model", items=_vpk_models)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def execute(self, context):
+        return bpy.ops.source2.import_model("EXEC_DEFAULT", filepath=self.filepath, model=self.model)
 
 
 class SOURCE2_OT_use_selected(bpy.types.Operator):
@@ -316,5 +349,5 @@ class SOURCE2_OT_open_folder(bpy.types.Operator):
 
 CLASSES = (SOURCE2_OT_autodetect, SOURCE2_OT_check_updates, SOURCE2_OT_update_install, SOURCE2_OT_update_skip,
            SOURCE2_OT_update_notes, SOURCE2_OT_update_prompt, SOURCE2_OT_refresh_heroes, SOURCE2_OT_import_hero,
-           SOURCE2_OT_import_model, SOURCE2_OT_use_selected, SOURCE2_OT_refresh_build, SOURCE2_OT_build,
+           SOURCE2_OT_import_model, SOURCE2_OT_import_vpk_model, SOURCE2_OT_use_selected, SOURCE2_OT_refresh_build, SOURCE2_OT_build,
            SOURCE2_OT_refresh_mods, SOURCE2_OT_uninstall_mod, SOURCE2_OT_open_folder)

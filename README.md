@@ -57,7 +57,9 @@ The hero is here as a reference: their size, their pose and their skeleton. You 
 ### 2. Your model
 
 Click **Import model** and pick your model. It takes **`.fbx`**, **`.obj`**, **`.glb` / `.gltf`**, **`.blend`**,
-Garry's Mod / Source models (**`.mdl`**, with their textures), **`.smd`** and **`.dmx`**.
+Garry's Mod / Source models (**`.mdl`**, with their textures), **`.smd`** and **`.dmx`**, and compiled Source 2
+models: a **`.vmdl_c`** or a mod's **`.vpk`** (it asks which model when the mod holds several). Textures come along,
+from the model's own folder or mod, or from Deadlock when the model uses the game's materials.
 
 It sorts out the annoying stuff for you:
 
