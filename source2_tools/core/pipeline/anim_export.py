@@ -28,7 +28,12 @@ from . import paths
 from .decompile import find_hero_vmdl
 from ._run import ToolError, run_tool
 
-__all__ = ["ClipInfo", "anims_dir", "list_clips", "export_clips", "load_clip", "clip_cache_path", "ToolError"]
+__all__ = ["ClipInfo", "anims_dir", "list_clips", "export_clips", "load_clip", "clip_cache_path", "probe_clips",
+           "clips_probed", "unplayable_clips", "mark_unplayable", "UnplayableClip", "ToolError"]
+
+
+class UnplayableClip(ToolError):
+    """The clip has no bone animation Source2Viewer can export; it is hidden from later listings."""
 
 
 class ClipInfo(object):
@@ -101,10 +106,50 @@ def _dmx_anim_names(code, workspace_root):
         return []
 
 
-def list_clips(codename, workspace_root, deadlock_root=None, refresh=False) -> List[ClipInfo]:
-    """All clips of a hero, sorted by name.  Cached in ``<workspace>/<code>/anims/clips.json``; the pak is only
-    read when there is no cache (or ``refresh``)."""
+def _unplayable_file(code, workspace_root):
+    return os.path.join(anims_dir(code, workspace_root), "unplayable.json")
+
+
+def _read_unplayable(code, workspace_root):
+    try:
+        with open(_unplayable_file(code, workspace_root), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return bool(data.get("probed")), set(data.get("clips", []))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False, set()
+
+
+def _write_unplayable(code, workspace_root, probed, names):
+    os.makedirs(anims_dir(code, workspace_root), exist_ok=True)
+    with open(_unplayable_file(code, workspace_root), "w", encoding="utf-8") as f:
+        json.dump({"probed": bool(probed), "clips": sorted(names)}, f)
+
+
+def unplayable_clips(codename, workspace_root):
+    """Names of the hero's clips known to have no exportable bone animation."""
+    return _read_unplayable(_code(codename), workspace_root)[1]
+
+
+def clips_probed(codename, workspace_root):
+    """Whether :func:`probe_clips` has classified this hero's clips."""
+    return _read_unplayable(_code(codename), workspace_root)[0]
+
+
+def mark_unplayable(codename, names, workspace_root):
     code = _code(codename)
+    probed, known = _read_unplayable(code, workspace_root)
+    _write_unplayable(code, workspace_root, probed, known | set(names))
+
+
+def list_clips(codename, workspace_root, deadlock_root=None, refresh=False) -> List[ClipInfo]:
+    """All playable clips of a hero, sorted by name.  Cached in ``<workspace>/<code>/anims/clips.json``; the pak
+    is only read when there is no cache (or ``refresh``).  Clips in ``unplayable.json`` are left out."""
+    code = _code(codename)
+    hidden = unplayable_clips(code, workspace_root)
+    return [c for c in _all_clips(code, workspace_root, deadlock_root, refresh) if c.name not in hidden]
+
+
+def _all_clips(code, workspace_root, deadlock_root=None, refresh=False) -> List[ClipInfo]:
     d = anims_dir(code, workspace_root)
     cache = os.path.join(d, "clips.json")
     if not refresh and os.path.isfile(cache):
@@ -188,7 +233,9 @@ def export_clips(codename, names: Iterable[str], workspace_root, deadlock_root=N
                     if fn.endswith(".glb") and not fn.endswith("_physics.glb"):
                         glb = os.path.join(dp, fn)
             if not glb:
-                raise ToolError("Source2Viewer exported no glTF for clip %s.\n%s" % (info.name, text[-600:]), text)
+                mark_unplayable(code, [info.name], workspace_root)
+                raise UnplayableClip("Source2Viewer exported no glTF for clip %s.\n%s" % (info.name, text[-600:]),
+                                     text)
             shutil.move(glb, target)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -205,11 +252,62 @@ def load_clip(codename, name, workspace_root, deadlock_root=None, s2v=None, prog
     if info is None:
         raise ToolError("Unknown clip %r" % name)
     path = export_clips(codename, [info.name], workspace_root, deadlock_root, s2v, progress)[info.name]
-    anims = gltf.load_animations(path, names=[info.gltf_name], fps=fps)
-    if not anims:
-        raise ToolError("Clip %s can't be previewed: it has no bone animation that Source2Viewer can export "
-                        "(some ability / event clips only drive effects or other clips). Try another clip."
-                        % info.name)
-    anim = anims[0]
+    g = gltf.Gltf.load(path)
+    if info.gltf_name not in playable_animations(g):
+        mark_unplayable(codename, [info.name], workspace_root)
+        raise UnplayableClip("Clip %s can't be previewed: it has no bone animation that Source2Viewer can export "
+                             "(some ability / event clips only drive effects or other clips). Try another clip."
+                             % info.name)
+    anim = gltf.load_animations(g, names=[info.gltf_name], fps=fps)[0]
     anim.name = info.name
     return anim
+
+
+def playable_animations(g):
+    """Names of the animations in a ``formats.gltf.Gltf`` that move at least one bone."""
+    from ..formats import gltf
+    _bones, n2b, _parents = gltf._bone_layout(g)
+    out = set()
+    for i, a in enumerate(g.js.get("animations", [])):
+        if any(ch.get("target", {}).get("node") in n2b and ch.get("target", {}).get("path") in ("translation",
+                                                                                                "rotation")
+               for ch in a.get("channels", [])):
+            out.add(a.get("name", "animation_%d" % i))
+    return out
+
+
+def probe_clips(codename, workspace_root, deadlock_root=None, s2v=None, progress=None, timeout=900):
+    """Export every clip of the hero in one Source2Viewer call (~6 s, nothing kept) and record the ones without
+    bone animation as unplayable.  Returns their names."""
+    from ..formats import gltf
+    code = _code(codename)
+    st = paths.Settings()
+    dl = deadlock_root or st.deadlock_root()
+    if not dl:
+        raise ToolError("Deadlock folder not found (Setup tab).")
+    exe = s2v or st.source2viewer()
+    if not exe or not os.path.isfile(exe):
+        raise ToolError("Source2Viewer-CLI.exe not found (set the path in Source2 settings).")
+    clips = _all_clips(code, workspace_root, dl)
+    if progress:
+        progress(0.1, "Checking which of the %d clips can play" % len(clips))
+    tmp = tempfile.mkdtemp(prefix="s2probe_")
+    try:
+        cmd = [exe, "-i", paths.deadlock_pak01(dl), "-f", model_path(code, workspace_root, dl),
+               "--gltf_export_format", "glb", "--gltf_export_animations", "--gltf_compose_additive",
+               "--gltf_mesh_list", "none_", "-q", "-o", tmp]
+        _rc, text = run_tool(cmd, cwd=tmp, timeout=timeout)
+        glbs = [os.path.join(dp, fn) for dp, _dn, fns in os.walk(tmp) for fn in fns
+                if fn.endswith(".glb") and not fn.endswith("_physics.glb")]
+        if not glbs:
+            raise ToolError("Source2Viewer exported no glTF for %s.\n%s" % (code, text[-600:]), text)
+        playable = playable_animations(gltf.Gltf.load(glbs[0]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if not playable:
+        raise ToolError("Source2Viewer exported no animation for %s; clip list left as is." % code)
+    bad = {c.name for c in clips if c.gltf_name not in playable}
+    _write_unplayable(code, workspace_root, True, bad | unplayable_clips(code, workspace_root))
+    if progress:
+        progress(1.0, "%d clips can't play" % len(bad))
+    return sorted(bad)

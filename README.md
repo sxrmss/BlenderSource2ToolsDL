@@ -159,6 +159,8 @@ Click refresh to list every animation the hero has in the game (often 300 or mor
 `melee`, `ability`…), pick it and click **Load & play**. The first time a clip is used it's pulled from the game.
 
 - **Rotation only** keeps your model's own proportions: this is what you'll see in Deadlock with *Keep the
+The first refresh also checks which clips can play (a few seconds) and hides the ones that only drive effects or
+other clips. A clip that still won't play leaves the list when you try it.
   model's proportions* ticked.
 - **Game-accurate** shows the model at the hero's bone lengths: what you'll see with that option unticked.
 

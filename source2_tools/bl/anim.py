@@ -468,6 +468,19 @@ def list_clips(codename, workspace=None, deadlock_root=None, refresh=False):
     return anim_export.list_clips(short_code(codename), ws, dl, refresh=refresh)
 
 
+def clips_probed(codename, workspace=None):
+    from ..core.pipeline import anim_export
+    return anim_export.clips_probed(short_code(codename), workspace or default_workspace())
+
+
+def probe_clips(codename, workspace=None, deadlock_root=None, s2v=None, progress=None):
+    """Hide the clips that have no bone animation (one Source2Viewer export of all of them)."""
+    from ..core.pipeline import anim_export
+    st = settings()
+    return anim_export.probe_clips(short_code(codename), workspace or default_workspace(st),
+                                   deadlock_root or st.deadlock_root(), s2v or st.source2viewer(), progress=progress)
+
+
 def filter_clips(clips, text):
     """Clips whose name contains every word of ``text`` (case-insensitive)."""
     words = (text or "").lower().split()

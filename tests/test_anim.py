@@ -207,3 +207,27 @@ def test_versioned_hero_folder(tmp_path):
     base.mkdir(parents=True)
     (base / "archer.vmdl").touch()
     assert anim_export.model_path("archer", str(tmp_path)) == "models/staging/archer_v3/archer.vmdl_c"
+
+
+def test_playable_animations(glb_path):
+    g = gltf.Gltf.load(glb_path)
+    g.js["animations"].append({"name": "effects_only", "samplers": [{"input": 0, "output": 0}],
+                               "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]})
+    g.js["animations"].append({"name": "scale_only", "samplers": [{"input": 0, "output": 0}],
+                               "channels": [{"sampler": 0, "target": {"node": 2, "path": "scale"}}]})
+    assert anim_export.playable_animations(g) == {"clip", "step", "cubic"}
+
+
+def test_unplayable_clips_hidden(tmp_path):
+    ws = str(tmp_path)
+    d = anim_export.anims_dir("necro", ws)
+    os.makedirs(d)
+    rows = [{"name": n, "kind": "nm", "export_name": n, "gltf_name": "models/x/clips/" + n}
+            for n in ("run_n", "shoot_idle", "idle")]
+    with open(os.path.join(d, "clips.json"), "w") as f:
+        json.dump(rows, f)
+    assert not anim_export.clips_probed("necro", ws)
+    anim_export.mark_unplayable("hero_necro", ["shoot_idle"], ws)
+    assert [c.name for c in anim_export.list_clips("necro", ws)] == ["run_n", "idle"]
+    assert anim_export.unplayable_clips("necro", ws) == {"shoot_idle"}
+    assert not anim_export.clips_probed("necro", ws)

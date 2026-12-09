@@ -151,6 +151,25 @@ class WorkflowUITests(_Base):
         if res == {"FINISHED"}:
             self.assertGreater(len(p.clips), 0)
 
+    def test_unplayable_clip_leaves_the_list(self):
+        from source2_tools.bl import anim
+        from source2_tools.core.pipeline.anim_export import UnplayableClip
+        bpy.ops.source2.import_hero(code="necro")
+        p = bpy.context.scene.source2
+        for n in ("idle", "shoot_idle", "run_n"):
+            p.clips.add().clip = n
+        p.clip_index = 1
+
+        def fail(*_a, **_k):
+            raise UnplayableClip("Clip shoot_idle can't be previewed.")
+        real, anim.load_and_apply = anim.load_and_apply, fail
+        try:
+            self.assertEqual(bpy.ops.source2.play_clip(play=False), {"CANCELLED"})
+        finally:
+            anim.load_and_apply = real
+        self.assertEqual([c.clip for c in p.clips], ["idle", "run_n"])
+        self.assertEqual(p.clip_index, 1)
+
     @unittest.skipUnless(os.environ.get("S2_SLOW"), "full build: set S2_SLOW=1 (runs Valve's compiler)")
     def test_full_build_without_install(self):
         from source2_tools.core.pipeline import paths

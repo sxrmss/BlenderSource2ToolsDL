@@ -4,6 +4,7 @@ from __future__ import annotations
 import bpy
 
 from ..bl import anim, groups
+from ..core.pipeline.anim_export import ToolError, UnplayableClip
 from . import state
 
 
@@ -28,14 +29,22 @@ class SOURCE2_OT_refresh_clips(bpy.types.Operator):
 
         def go():
             arm = target_armature()
-            code = anim.codename_of(arm)
-            clips = anim.list_clips(code, anim.workspace_of(arm))
+            code, ws = anim.codename_of(arm), anim.workspace_of(arm)
+            clips = anim.list_clips(code, ws)
+            hidden = 0
+            if clips and not anim.clips_probed(code, ws):
+                try:
+                    with state.progress("Animations") as pr:
+                        hidden = len(anim.probe_clips(code, ws, progress=pr))
+                    clips = anim.list_clips(code, ws)
+                except ToolError as e:
+                    print("[Source2] could not check which clips play: %s" % e)
             p.clips.clear()
             for c in clips:
                 p.clips.add().clip = c.name
             if not clips:
                 raise state.UserError("No animations found for %s (is the Deadlock folder set?)." % code)
-            return "%d animations" % len(clips)
+            return "%d animations%s" % (len(clips), " (%d that can't play hidden)" % hidden if hidden else "")
         return state.run(self, "Animations", go)
 
 
@@ -54,9 +63,14 @@ class SOURCE2_OT_play_clip(bpy.types.Operator):
                 raise state.UserError("Pick an animation in the list.")
             name = p.clips[p.clip_index].clip
             arm = target_armature()
-            with state.progress("Animation") as pr:
-                _anim, stats = anim.load_and_apply(arm, name, mode=p.anim_mode, codename=anim.codename_of(arm),
-                                                   workspace=anim.workspace_of(arm), progress=pr)
+            try:
+                with state.progress("Animation") as pr:
+                    _anim, stats = anim.load_and_apply(arm, name, mode=p.anim_mode, codename=anim.codename_of(arm),
+                                                       workspace=anim.workspace_of(arm), progress=pr)
+            except UnplayableClip as e:
+                p.clips.remove(p.clip_index)
+                p.clip_index = min(p.clip_index, len(p.clips) - 1)
+                raise state.UserError("%s Removed it from the list." % str(e).splitlines()[0])
             context.scene.frame_set(context.scene.frame_start)
             if self.play and not bpy.app.background and not context.screen.is_animation_playing:
                 bpy.ops.screen.animation_play()
