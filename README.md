@@ -159,10 +159,10 @@ Then clean up (they work on the active mesh: the selected vertices in Edit / Wei
 
 Click refresh to list every animation the hero has in the game (often 300 or more), search for one (`run`, `idle`,
 `melee`, `ability`…), pick it and click **Load & play**. The first time a clip is used it's pulled from the game.
-
-- **Rotation only** keeps your model's own proportions: this is what you'll see in Deadlock with *Keep the
 The first refresh also checks which clips can play (a few seconds) and hides the ones that only drive effects or
 other clips. A clip that still won't play leaves the list when you try it.
+
+- **Rotation only** keeps your model's own proportions: this is what you'll see in Deadlock with *Keep the
   model's proportions* ticked.
 - **Game-accurate** shows the model at the hero's bone lengths: what you'll see with that option unticked.
 
@@ -203,7 +203,10 @@ material becomes one in-game material, using the image plugged into its **Base C
    ability props unticked so the hero keeps them. The weapon is ticked for you when you gave the model its own
    weapon, otherwise the hero keeps theirs.
 3. Leave **Install into Deadlock** ticked.
-4. Click **BUILD**.
+4. Want the files too? Pick a folder in **Save files to**. Build then also writes `<hero>_<mod>/content` (the
+   `.vmdl`, `.dmx` meshes, `.vmat` materials and textures, to open in ModelDoc) and `<hero>_<mod>/game` (the
+   compiled `.vmdl_c`, `.vmat_c` and `.vtex_c`).
+5. Click **BUILD**.
 
 It handles all the boring stuff: textures, materials, the model, and packing it into a mod file in your Deadlock
 addons folder. The hero keeps all their animations, abilities, hitboxes and effects.

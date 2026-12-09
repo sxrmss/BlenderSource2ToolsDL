@@ -692,6 +692,7 @@ class BuildResult(object):
         self.log = []
         self.replaced = []
         self.physics = {}
+        self.exported = ""
 
     def __repr__(self):
         return "BuildResult(ok=%s, vpk=%r, installed=%r, errors=%d)" % (self.ok, self.vpk, self.installed,
@@ -715,14 +716,33 @@ def _copy_workspace(src, dst, skip_files):
     return n
 
 
+def export_build(mod_dir, ship, out_dir):
+    """Copy a build into ``out_dir``: ``content/`` the ModelDoc sources (vmdl, DMX, vmat, textures),
+    ``game/`` the compiled files of the VPK (``ship``: ``{game path: file}``).  Returns ``out_dir``."""
+    content = os.path.join(out_dir, "content")
+    for dp, _dn, fns in os.walk(mod_dir):
+        for fn in fns:
+            if fn.endswith(".vpk") or fn == "compile.log":
+                continue
+            d = os.path.join(content, os.path.relpath(os.path.join(dp, fn), mod_dir))
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copyfile(os.path.join(dp, fn), d)
+    for rel, src in ship.items():
+        d = os.path.join(out_dir, "game", *rel.split("/"))
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copyfile(src, d)
+    return out_dir
+
+
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
-              cloth_collision=False):
+              cloth_collision=False, export_dir=""):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
     ``keep_shape``: the model keeps its own proportions in game (``core.proportions``).
-    ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs."""
+    ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs.
+    ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``)."""
     from ..core.pipeline import compile as s2compile
     from ..core.pipeline import package, paths, vmdl
     from . import materials_export, physics, validate
@@ -866,6 +886,10 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             addons, st.get("pak_name") or "pak03_dir.vpk", vmdl_rel + "_c" if install else "")
         res.vpk = package.build_vpk(ship, os.path.join(mod_dir, pak_name), mod_name=mod_id)
         say("VPK %s (%d files, %d bytes)" % (res.vpk, len(ship), os.path.getsize(res.vpk)))
+        if export_dir:
+            _step(progress, 0.9, "Saving files")
+            res.exported = export_build(mod_dir, ship, os.path.join(export_dir, mod_id))
+            say("saved sources and compiled files to " + res.exported)
         if install:
             _step(progress, 0.95, "Installing into Deadlock")
             changed, backup = package.ensure_addons_searchpath(dl)

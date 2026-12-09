@@ -283,6 +283,7 @@ class SOURCE2_PT_build(_Panel, bpy.types.Panel):
             col.template_list("SOURCE2_UL_parts", "", p, "mesh_rows", p, "part_index", rows=4)
         col.prop(p, "keep_shape")
         col.prop(p, "install")
+        col.prop(p, "export_dir")
         row = col.row()
         row.scale_y = 1.5
         row.operator("source2.build", text="BUILD", icon="EXPORT")

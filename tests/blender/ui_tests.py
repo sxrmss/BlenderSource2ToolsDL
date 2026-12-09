@@ -206,4 +206,9 @@ class WorkflowUITests(_Base):
         bpy.ops.source2.bind()
         p.mod_name = "uitest"
         p.install = False
+        p.export_dir = os.path.join(self.ws, "export")
         self.assertEqual(bpy.ops.source2.build(), {"FINISHED"})
+        out = os.path.join(p.export_dir, "necro_uitest")
+        model = os.path.join("models", "heroes_wip", "necro", "necro.vmdl")
+        self.assertTrue(os.path.isfile(os.path.join(out, "content", model)))
+        self.assertTrue(os.path.isfile(os.path.join(out, "game", model + "_c")))

@@ -268,11 +268,13 @@ class SOURCE2_OT_build(bpy.types.Operator):
                 res = hw.build_mod(sw, p.mod_name.strip(), replace_meshes=repl or None, install=p.install, log=log,
                                    progress=pr, keep_shape=p.keep_shape, jiggle_mode=p.jiggle_mode,
                                    cloth_collision=p.cloth_collision,
-                                   physics_stiffness={k: p.phys_stiffness for k in physics.KINDS})
+                                   physics_stiffness={k: p.phys_stiffness for k in physics.KINDS},
+                                   export_dir=bpy.path.abspath(p.export_dir) if p.export_dir.strip() else "")
             if not res.ok:
                 raise RuntimeError(res.errors[0] if res.errors else "build failed")
             bpy.ops.source2.refresh_mods()
-            return ("Built and installed: %s" % res.installed) if res.installed else ("Built: %s" % res.vpk)
+            msg = ("Built and installed: %s" % res.installed) if res.installed else ("Built: %s" % res.vpk)
+            return msg + (", files saved to %s" % res.exported if res.exported else "")
         return state.run(self, "Build", go)
 
 

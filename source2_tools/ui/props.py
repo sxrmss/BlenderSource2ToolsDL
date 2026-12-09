@@ -136,6 +136,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
     mesh_rows: CollectionProperty(type=S2MeshRow)
     part_index: IntProperty(default=-1)
     install: BoolProperty(name="Install into Deadlock", default=True)
+    export_dir: StringProperty(name="Save files to", subtype="DIR_PATH",
+                               description="Also save the model's source (.vmdl, .dmx, .vmat, textures) and "
+                                           "compiled files (.vmdl_c, .vmat_c, .vtex_c) here. Empty: don't")
     mods: CollectionProperty(type=S2Mod)
     mod_index: IntProperty(default=-1)
 
