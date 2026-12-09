@@ -169,3 +169,14 @@ def test_correct_side_names_are_not_flagged():
     fit = fitting.fit_custom_to_hero(_shoe_scene(sk, forward=(0.0, -4.0)), skeleton(HERO), MAP, apply=False)
     assert not fit.mirrored
     assert abs(fit.rotate_z - 90.0) < 1e-6
+
+
+def test_ground_ignores_props_outside_the_body():
+    skel = S.Skeleton(bones=[S.Bone(name="root", parent=-1), S.Bone(name="hips", parent=0),
+                             S.Bone(name="toe_x", parent=1), S.Bone(name="weapon", parent=0)])
+    body = S.Mesh(name="body", positions=[(0, 0, 0.0), (0, 0, 60.0)], weights=[[(2, 1.0)], [(1, 1.0)]])
+    gun = S.Mesh(name="gun", positions=[(0, 0, -7.5), (0, 0, 10.0)], weights=[[(3, 1.0)], [(3, 1.0)]])
+    sc = S.Scene(skeleton=skel, meshes=[body, gun])
+    assert fitting.model_ground(sc, {"hips": "pelvis"}) == 0.0          # unmapped toe still counts
+    assert fitting.model_ground(sc) == -7.5
+    assert fitting.model_ground(sc, {"root": "root_motion"}) == -7.5     # no pelvis: every vertex

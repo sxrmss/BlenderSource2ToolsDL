@@ -252,10 +252,12 @@ def load_scene(path, log=None, tex_cache=None) -> S.Scene:
         _load_file(path, col, existing)
         new_images = [i for i in bpy.data.images if i not in before["images"]]
         relink_images(new_images, path, log)
-        meshes = [o for o in col.all_objects if o.type == "MESH" and len(o.data.polygons)]
+        arms = [o for o in col.all_objects if o.type == "ARMATURE"]
+        # the glTF importer adds a mesh (an "Icosphere") to draw bones with: not part of the model
+        shapes = {pb.custom_shape for a in arms for pb in a.pose.bones if pb.custom_shape is not None}
+        meshes = [o for o in col.all_objects if o.type == "MESH" and len(o.data.polygons) and o not in shapes]
         if not meshes:
             raise ValueError("%s contains no meshes" % os.path.basename(path))
-        arms = [o for o in col.all_objects if o.type == "ARMATURE"]
         arm = None
         if arms:
             used = {}

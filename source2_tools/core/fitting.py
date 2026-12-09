@@ -280,6 +280,31 @@ def apply_fit(scene: S.Scene, fit: FitResult) -> S.Scene:
     return S.transform_scene(scene, rotate_z_deg=fit.rotate_z, scale=fit.scale, translate=fit.translate)
 
 
+def model_ground(scene: S.Scene, bone_map: Optional[Dict[str, str]] = None) -> float:
+    """Height of the model's floor: its lowest vertex.  When the bone map finds the pelvis, skinned vertices only
+    count when their strongest bone is the pelvis or below it, so a prop hanging off the root and resting below
+    the feet in the bind pose (a Deadlock weapon) does not set the floor."""
+    bones = scene.skeleton.bones
+    pelvis = next((i for i, b in enumerate(bones) if (bone_map or {}).get(b.name, "").lower() == "pelvis"), -1)
+    body = set()
+    if pelvis >= 0:
+        for i in range(len(bones)):
+            j = i
+            while j >= 0 and j != pelvis:
+                j = bones[j].parent
+            if j == pelvis:
+                body.add(i)
+    zs = []
+    for m in scene.meshes:
+        if body and m.weights:
+            zs += [p[2] for p, w in zip(m.positions, m.weights) if w and max(w, key=lambda x: x[1])[0] in body]
+        else:
+            zs += [p[2] for p in m.positions]
+    if not zs:
+        zs = [p[2] for m in scene.meshes for p in m.positions]
+    return min(zs) if zs else 0.0
+
+
 def fit_custom_to_hero(scene: S.Scene, hero_scene, bone_map: Optional[Dict[str, str]] = None,
                        rotate_z: Optional[float] = None, apply: bool = True) -> FitResult:
     """Detect facing, fit scale + pelvis position, and (``apply=True``) transform ``scene`` in place.
@@ -288,8 +313,7 @@ def fit_custom_to_hero(scene: S.Scene, hero_scene, bone_map: Optional[Dict[str, 
     (degrees); ``None`` auto-detects it.
     """
     dst = hero_scene.skeleton if hasattr(hero_scene, "skeleton") else hero_scene
-    zs = [p[2] for m in scene.meshes for p in m.positions]
-    ground = min(zs) if zs else 0.0
+    ground = model_ground(scene, bone_map)
     if abs(ground) < 1.0:                     # already standing on the floor (most Source models)
         ground = 0.0
     mirrored_note = None
