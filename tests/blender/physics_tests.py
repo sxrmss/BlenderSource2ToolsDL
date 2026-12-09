@@ -3,6 +3,7 @@ import os
 import unittest
 
 import bpy
+from mathutils import Vector
 
 from source2_tools.bl import exporter, groups, hero_workflow as hw, physics, rig, skeleton_fit as sf
 from source2_tools.core import proportions
@@ -92,6 +93,27 @@ class PhysicsTests(unittest.TestCase):
             physics.tag_chain(fit, [head], "hair")
         self.assertEqual(physics.remove_chains(fit), 3)
         self.assertEqual(physics.extra_bones(fit), [])
+
+    def test_add_chain_length(self):
+        res = hw.swap(self.custom, self.hero, bone_map=BODY, scale_model=False, physics=False)
+        fit, meshes = res["fit"], res["meshes"]
+        head = next(b.name for b in fit.data.bones if rig.s2_name(b) == "head")
+        bones = fit.data.bones
+
+        def span(made):
+            return (bones[made[-1]].head_local - bones[made[0]].head_local).length
+
+        height = physics.model_height(fit, meshes)
+        hair = physics.add_chain(fit, head, 3, "hair", meshes=meshes)
+        self.assertAlmostEqual(span(hair), physics.chain_length("hair", height), places=4)
+        coat = physics.add_chain(fit, head, 3, "coat", meshes=meshes)
+        self.assertGreater(span(coat), span(hair))
+        fixed = physics.add_chain(fit, head, 2, "ribbon", length=0.25)
+        self.assertAlmostEqual(span(fixed), 0.5, places=4)
+        start, tip = Vector((0.0, 0.3, 1.5)), Vector((0.0, 0.9, 1.1))
+        aimed = physics.add_chain(fit, head, 4, "tail", start=start, tip=tip)
+        self.assertLess((bones[aimed[0]].head_local - start).length, 1e-4)
+        self.assertLess((bones[aimed[-1]].head_local - tip).length, 1e-4)
 
     def test_keep_proportions_export(self):
         res = hw.swap(self.custom, self.hero, bone_map=BODY, scale_model=False)

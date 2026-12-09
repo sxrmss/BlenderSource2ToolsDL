@@ -38,10 +38,14 @@ PROP_STIFF = "s2_phys_stiffness"      # on the armature object: {kind: multiplie
 PROP_DEFAULT = "s2_default"           # same key as skeleton_fit.PROP_DEFAULT (no import cycle)
 CAPSULE_BONES = ("leg_upper_L", "leg_upper_R", "leg_lower_L", "leg_lower_R")
 JIGGLE_MODES = ("chain", "jiggle")
+# Default length of a chain made by add_chain, as a fraction of the model's height.
+CHAIN_LENGTH = {"hair": 0.17, "skirt": 0.25, "coat": 0.4, "sleeve": 0.12, "ribbon": 0.2, "tail": 0.3,
+                "accessory": 0.08, "cloth": 0.2, "breast": 0.06}
+DEFAULT_HEIGHT = 1.8
 
 __all__ = ["detect", "add_to_fit", "smooth_weights", "chains_of", "is_extra", "extra_bones", "hero_bones", "remove_chains",
-           "tag_chain", "untag", "add_chain", "body_capsules", "write_vmdl", "summary", "PROP_EXTRA", "PROP_CHAIN",
-           "PROP_KIND", "PROP_SIM", "PROP_END"]
+           "tag_chain", "untag", "add_chain", "chain_length", "model_height", "body_capsules", "write_vmdl", "summary",
+           "PROP_EXTRA", "PROP_CHAIN", "PROP_KIND", "PROP_SIM", "PROP_END"]
 
 
 class PhysicsError(RuntimeError):
@@ -354,12 +358,27 @@ def untag(arm, bone_names):
     return k
 
 
-def add_chain(arm, parent, count=2, kind="hair", name=None, start=None, direction=(0.0, 0.0, -1.0), length=0.08,
-              meshes=None):
+def model_height(arm, meshes=None):
+    """Height of ``meshes`` (or of ``arm``'s bones when there are none) in armature space, in metres."""
+    inv = arm.matrix_world.inverted()
+    zs = [(inv @ m.matrix_world @ Vector(c)).z for m in (meshes or []) for c in m.bound_box]
+    if not zs:
+        zs = [p.z for b in arm.data.bones for p in (b.head_local, b.tail_local)]
+    return max(zs) - min(zs) if zs else 0.0
+
+
+def chain_length(kind, height):
+    """Default total length of a new chain of ``kind`` on a model ``height`` metres tall."""
+    return CHAIN_LENGTH.get(kind, CHAIN_LENGTH["cloth"]) * (height if height > 0.1 else DEFAULT_HEIGHT)
+
+
+def add_chain(arm, parent, count=2, kind="hair", name=None, start=None, direction=(0.0, 0.0, -1.0), length=None,
+              meshes=None, tip=None):
     """Add a NEW chain of ``count`` bones (plus an end joint) under the bone ``parent`` for a model that has no
     physics bones of its own.  ``start``: position of the first joint (armature space, default: 4 cm below the
-    parent's joint); ``length``: length of each bone in metres.  Empty vertex groups are added to ``meshes`` so
-    the bones can be painted.  Returns the new bone names (root first, end joint last)."""
+    parent's joint); ``length``: length of each bone in metres (default: ``chain_length`` of the model split over
+    ``count``); ``tip``: armature-space point the chain ends at (sets direction and length).  Empty vertex groups
+    are added to ``meshes`` so the bones can be painted.  Returns the new bone names (root first, end joint last)."""
     if kind not in P.KINDS:
         raise PhysicsError("unknown kind %r" % kind)
     pb = arm.data.bones.get(parent)
@@ -367,8 +386,15 @@ def add_chain(arm, parent, count=2, kind="hair", name=None, start=None, directio
         raise PhysicsError("no bone %r" % parent)
     count = max(1, int(count))
     d = Vector(direction)
+    if tip is not None:
+        d = Vector(tip) - (Vector(start) if start is not None else rig.frame_of(pb).translation)
     d = d.normalized() if d.length > 1e-8 else Vector((0.0, 0.0, -1.0))
     p0 = Vector(start) if start is not None else rig.frame_of(pb).translation + d * 0.04
+    if tip is not None:
+        length = (Vector(tip) - p0).length / count
+    elif length is None:
+        length = chain_length(kind, model_height(arm, meshes)) / count
+    length = max(length, rig.MIN_LEN)
     used = {rig.s2_name(b).lower() for b in arm.data.bones} | {b.name.lower() for b in arm.data.bones}
     base = P.ascii_name(name or "%s_%s" % (kind, rig.s2_name(pb)), None, fallback=kind)
     side = ""

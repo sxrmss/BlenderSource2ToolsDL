@@ -58,8 +58,11 @@ class SOURCE2_OT_physics_add(bpy.types.Operator):
             _object_mode()
             sw = state.swap(False)
             meshes = groups.meshes_of(sw) if sw is not None else []
-            made = physics.add_chain(arm, names[0], p.phys_count, p.phys_kind, meshes=meshes)
-            return "Added %d bones under %s: paint weights onto them." % (len(made) - 1, names[0])
+            tip = arm.matrix_world.inverted() @ context.scene.cursor.location if p.phys_to_cursor else None
+            length = p.phys_length / p.phys_count if p.phys_length > 0.0 else None
+            made = physics.add_chain(arm, names[0], p.phys_count, p.phys_kind, meshes=meshes, length=length, tip=tip)
+            total = (arm.data.bones[made[-1]].head_local - arm.data.bones[made[0]].head_local).length
+            return "Added %d bones (%.2f m) under %s: paint weights onto them." % (len(made) - 1, total, names[0])
         return state.run(self, "Physics", go)
 
 

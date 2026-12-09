@@ -185,6 +185,11 @@ class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
         row.operator("source2.physics_remove", text="", icon="TRASH")
         row = col.row(align=True)
         row.prop(p, "phys_count")
+        sub = row.row(align=True)
+        sub.active = not p.phys_to_cursor
+        sub.prop(p, "phys_length")
+        row = col.row(align=True)
+        row.prop(p, "phys_to_cursor", toggle=True, icon="PIVOT_CURSOR")
         row.operator("source2.physics_add", text="Add chain", icon="ADD")
         row = col.row(align=True)
         row.prop(p, "smooth_cloth")

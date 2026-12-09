@@ -95,7 +95,7 @@ Open **Hair & cloth physics** under this panel to adjust:
 | **Find the model's physics bones** | Looks for them again (press BIND afterwards). |
 | **Simulate / Rigid** | Select added bones in Pose mode: make them one chain of the chosen *Kind*, or stop simulating them. |
 | **Remove** (bin) | Deletes the selected chains. Their weights go back to the bone they hung from. |
-| **Add chain** | Your model has no hair bones? Select a bone, pick how many bones you want, add a chain and paint it. |
+| **Add chain** | Your model has no hair bones? Select a bone, pick how many bones you want, add a chain and paint it. Its length comes from the *Kind* and your model's height; set *Length* to choose it, or turn on *To 3D cursor* and put the cursor at the tip of the hair, tail or hem first. |
 | **Smooth cloth weights** | How many times BIND blends the weights of skirts, coats and sleeves between their chains, so they bend as one surface instead of stiff strips. The button next to it smooths once more (selected bones, or all of them). |
 | **Stiffness** | How strongly hair and cloth hold their shape. |
 | **Skirt & coat collide with the legs** | Build fits collision capsules to your model's legs. |

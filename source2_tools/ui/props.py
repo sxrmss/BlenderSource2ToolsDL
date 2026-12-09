@@ -109,6 +109,11 @@ class S2SceneProps(bpy.types.PropertyGroup):
                                               "the hero's own cloth capsules)")
     phys_kind: EnumProperty(name="Kind", default="hair", items=_PHYS_KINDS)
     phys_count: IntProperty(name="Bones", default=3, min=1, max=12, description="Bones in a new chain")
+    phys_length: FloatProperty(name="Length", default=0.0, min=0.0, soft_max=2.0, subtype="DISTANCE",
+                               description="Length of a new chain (0 = auto from the kind and the model's height)")
+    phys_to_cursor: BoolProperty(name="To 3D cursor", default=False,
+                                 description="A new chain runs from the selected bone to the 3D cursor: put the "
+                                             "cursor at the tip of the hair, tail or cloth first")
     loose_hands: BoolProperty(name="Loose hands", default=False,
                               description="Fingers follow the hand instead of the hero's finger animation "
                                           "(for hands hidden in long sleeves, mittens...)")
