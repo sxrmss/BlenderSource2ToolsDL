@@ -101,6 +101,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
         ("jiggle", "Jiggle bone", "Soft-body bones use ModelDoc jiggle bones")))
     phys_stiffness: FloatProperty(name="Stiffness", default=1.0, min=0.2, max=3.0,
                                   description="How strongly hair and cloth hold their shape (1 = default)")
+    preview_speed: FloatProperty(name="Running speed", default=0.0, min=0.0, soft_max=600.0, step=1000, precision=0,
+                                 description="How fast the hero moves forward in the physics preview, in game units "
+                                             "a second (most animations run on the spot)")
     smooth_cloth: IntProperty(name="Smooth cloth weights", default=2, min=0, max=8,
                               description="BIND blends the weights of skirts, coats and sleeves between their "
                                           "chains this many times, so they bend as one surface (0 = off)")

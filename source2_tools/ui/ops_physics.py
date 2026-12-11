@@ -1,9 +1,12 @@
 """Operators: physics bones (hair / cloth / jiggle chains on the fit skeleton)."""
 from __future__ import annotations
 
+import os
+
 import bpy
 
 from ..bl import groups, hero_workflow as hw, physics
+from ..core import physics as P
 from . import state
 
 
@@ -177,5 +180,38 @@ class SOURCE2_OT_cloth_proxy(bpy.types.Operator):
         return state.run(self, "Cloth", go)
 
 
-CLASSES = (SOURCE2_OT_cloth_proxy, SOURCE2_OT_physics_smooth, SOURCE2_OT_hide_part, SOURCE2_OT_physics_detect, SOURCE2_OT_physics_add, SOURCE2_OT_physics_tag, SOURCE2_OT_physics_rigid,
+class SOURCE2_OT_physics_preview(bpy.types.Operator):
+    """Move the hair and cloth the way Deadlock will, over the animation on your model. Load an animation first;
+    click again after changing a physics setting. Skirts and coats are shown as separate chains"""
+    bl_idname = "source2.physics_preview"
+    bl_label = "Preview physics"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        p = context.scene.source2
+
+        def go():
+            from ..bl import cloth_preview
+            from ..core.pipeline import vmdl
+            arm = state.fit()
+            _object_mode()
+            info = hw.hero_info(groups.group_of(arm)) or hw.hero_info(state.hero(False))
+            path = info.get("vmdl", "")
+            sw = state.swap(False)
+            try:
+                with state.progress("Physics") as pr:
+                    bones, frames = cloth_preview.bake(
+                        arm, hw.swap_meshes(sw) if sw is not None else (),
+                        vmdl.load(path) if os.path.isfile(path) else None,
+                        {k: p.phys_stiffness for k in P.KINDS}, p.cloth_collision, p.wide_chains,
+                        P.JIGGLE_KINDS if p.jiggle_mode == "jiggle" else (), p.preview_speed, pr)
+            except ValueError as e:
+                raise state.UserError(str(e))
+            if not bpy.app.background and not context.screen.is_animation_playing:
+                bpy.ops.screen.animation_play()
+            return "Physics on %d bones, %d frames" % (bones, frames)
+        return state.run(self, "Physics preview", go)
+
+
+CLASSES = (SOURCE2_OT_physics_preview, SOURCE2_OT_cloth_proxy, SOURCE2_OT_physics_smooth, SOURCE2_OT_hide_part, SOURCE2_OT_physics_detect, SOURCE2_OT_physics_add, SOURCE2_OT_physics_tag, SOURCE2_OT_physics_rigid,
            SOURCE2_OT_physics_remove)
