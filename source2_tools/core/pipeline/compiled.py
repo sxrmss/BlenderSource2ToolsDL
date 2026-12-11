@@ -12,10 +12,12 @@ __all__ = ["cloth_driven_bones", "parse_cloth_driven", "stolen_bones", "frozen_b
 
 
 def parse_cloth_driven(text: str) -> Set[str]:
-    """Bones the cloth solver moves, from the text of a model's PHYS block.  The solver lists its nodes fixed ones
-    first; the names starting with ``$`` are its own points, not bones."""
+    """Bones the cloth solver moves, from the text of a model's PHYS block.  The solver lists its nodes fully fixed
+    ones first; the fixed ones after them still get their rotation written back (vphysics2 0x27BA30).  The names
+    starting with ``$`` are its own points, not bones."""
     names = re.search(r"m_CtrlName\s*=\s*\[(.*?)\]", text, re.S)
-    fixed = re.search(r"m_nStaticNodes\s*=\s*(\d+)", text)
+    fixed = (re.search(r"m_nRotLockStaticNodes\s*=\s*(\d+)", text)
+             or re.search(r"m_nStaticNodes\s*=\s*(\d+)", text))
     if names is None or fixed is None:
         return set()
     nodes = re.findall(r'"([^"]*)"', names.group(1))

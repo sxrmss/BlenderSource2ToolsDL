@@ -201,6 +201,8 @@ def test_cloth_moving_the_body_is_caught():
     assert driven == {"skirt_1", "pelvis_fit"}                # the fixed leg only collides
     assert compiled.stolen_bones(driven, ["Skirt_1"]) == ["pelvis_fit"]
     assert compiled.parse_cloth_driven("no cloth here") == set()
+    turned = text.replace("m_nStaticNodes = 1", "m_nStaticNodes = 2").replace('"skirt_1"', '"spine_1"', 1)
+    assert "spine_1" in compiled.parse_cloth_driven(turned)  # fixed, but its rotation is the cloth's
 
 
 def test_parts_below_the_cloth_are_found():
