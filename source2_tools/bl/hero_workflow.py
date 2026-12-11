@@ -367,6 +367,9 @@ def import_custom_model(path, hero_col, bone_map_name="valvebiped_to_deadlock", 
     tex_dir = os.path.join(info["workspace"], info["codename"], "textures", stem)
     _step(progress, 0.05, "Reading %s" % os.path.basename(model or path))
     scene = load_custom_scene(path, log=log, tex_cache=tex_dir, model=model)
+    idle = bonemap_guess.drop_idle_copies(scene)
+    if idle:
+        _say(log, "left out %d bones of an unused copy of the skeleton" % idle)
     _step(progress, 0.3, "Converting textures")
     flags = _resolve_source1_textures(scene, path, tex_dir, log)
     fit_res, used_map = None, {}

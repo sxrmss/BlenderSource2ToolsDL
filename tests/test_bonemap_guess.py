@@ -158,3 +158,23 @@ def test_helper_bones_are_never_body_parts():
     m = G.guess_bone_map(s, HERO)
     assert m.get("hand_r") == "hand_R"
     assert not any(k in m for k in ("weapon_target_hand_R", "upperarm_twist_01_r", "hand_end_r"))
+
+
+def test_unused_copy_of_the_skeleton_is_dropped():
+    """One armature per outfit: only the one the mesh follows may be mapped."""
+    part = ["hips", "spine", "chest", "neck", "head", "l_arm", "l_hand", "r_arm", "r_hand", "l_leg", "l_foot"]
+    rows = [("scene", None, (0, 0, 0))]
+    for suffix in ("", "_0"):
+        rows += [(p + suffix, "scene" if k == 0 else part[k - 1] + suffix, (0, 0, k)) for k, p in enumerate(part)]
+    rows.append(("wing", "scene", (0, 0, 5)))
+    sk = skel(rows)
+    names = [b.name for b in sk.bones]
+    sc = S.Scene(skeleton=sk)
+    sc.meshes.append(S.Mesh("m", positions=[(0, 0, 0)], weights=[[(names.index("head_0"), 0.5),
+                                                                  (names.index("l_foot_0"), 0.5)]]))
+    assert G.drop_idle_copies(sc) == len(part)
+    left = [b.name for b in sc.skeleton.bones]
+    assert left == ["scene"] + [p + "_0" for p in part] + ["wing"]
+    assert [left[b] for b, _w in sc.meshes[0].weights[0]] == ["head_0", "l_foot_0"]
+    assert left[sc.skeleton.bones[left.index("spine_0")].parent] == "hips_0"
+    assert G.drop_idle_copies(sc) == 0

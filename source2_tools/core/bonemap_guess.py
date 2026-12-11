@@ -20,7 +20,7 @@ from typing import Dict, Iterable, List, Optional
 
 from . import scene as S
 
-__all__ = ["clean_name", "guess_bone_map", "count_core", "best_map"]
+__all__ = ["clean_name", "guess_bone_map", "count_core", "best_map", "drop_idle_copies"]
 
 _FBX = re.compile(r"FBXASC(\d{3})")
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -360,6 +360,61 @@ def count_core(bone_map: Dict[str, str]) -> int:
     """How many of the hero's core bones a map reaches (to pick the better of two maps)."""
     vals = set(bone_map.values())
     return sum(1 for c in CORE if c in vals)
+
+
+def drop_idle_copies(scene: S.Scene) -> int:
+    """Remove the copies of the skeleton no mesh follows (some exporters keep one per outfit) from ``scene``, so
+    bones are looked up in the one that moves the model.  Returns the number of bones removed."""
+    bones = scene.skeleton.bones
+    n = len(bones)
+    children: Dict[int, List[int]] = {i: [] for i in range(n)}
+    for i, b in enumerate(bones):
+        if b.parent >= 0:
+            children[b.parent].append(i)
+    weighted = [False] * n
+    for m in scene.meshes:
+        for vw in m.weights:
+            for b, w in vw:
+                if w > 0.0:
+                    weighted[b] = True
+        if m.parent_bone >= 0:
+            weighted[m.parent_bone] = True
+    for i in reversed(range(n)):                       # a bone counts when anything below it does
+        if weighted[i] and bones[i].parent >= 0:
+            weighted[bones[i].parent] = True
+
+    def below(i):
+        out = [i]
+        for c in children[i]:
+            out += below(c)
+        return out
+
+    def key(i):
+        return re.sub(r"[._]\d+$", "", clean_name(bones[i].name).lower())
+
+    roots = [i for i, b in enumerate(bones) if b.parent < 0]
+    drop = set()
+    for group in [roots] + list(children.values()):
+        live = {key(i) for r in group if weighted[r] for i in below(r)}
+        for r in group:
+            copy = below(r)
+            if not weighted[r] and len(copy) >= 10 and sum(key(i) in live for i in copy) >= 0.5 * len(copy):
+                drop.update(copy)
+    if not drop:
+        return 0
+    keep = [i for i in range(n) if i not in drop]
+    index = {old: new for new, old in enumerate(keep)}
+    index[-1] = -1
+    for i in keep:
+        bones[i].parent = index[bones[i].parent]
+    scene.skeleton.bones[:] = [bones[i] for i in keep]
+    for m in scene.meshes:
+        m.weights = [[(index[b], w) for b, w in vw if b in index] for vw in m.weights]
+        m.parent_bone = index[m.parent_bone]
+    for a in getattr(scene, "animations", None) or []:
+        for f in a.frames:
+            f.transforms = {index[b]: t for b, t in f.transforms.items() if b in index}
+    return len(drop)
 
 
 def _has_bone(skel: S.Skeleton, name: str) -> bool:
