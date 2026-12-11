@@ -739,12 +739,13 @@ def export_build(mod_dir, ship, out_dir):
 
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
-              cloth_collision=False, export_dir=""):
+              cloth_collision=False, export_dir="", wide_chains=False):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
     ``keep_shape``: the model keeps its own proportions in game (``core.proportions``).
     ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs.
+    ``wide_chains``: tails, ribbons and accessories get a width that keeps them from twisting.
     ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``)."""
     from ..core.pipeline import compile as s2compile
     from ..core.pipeline import package, paths, vmdl
@@ -862,7 +863,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             if physics.extra_bones(a):
                 res.physics = physics.write_vmdl(doc, a, meshes, jiggle_mode=jiggle_mode,
                                                  stiffness=physics_stiffness, capsules=cloth_collision,
-                                                 twins=twins, log=say)
+                                                 twins=twins, wide=wide_chains, log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
 

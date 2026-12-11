@@ -107,6 +107,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
     cloth_collision: BoolProperty(name="Skirt & coat collide with the legs", default=True,
                                   description="Build fits collision capsules to your model's legs (they replace "
                                               "the hero's own cloth capsules)")
+    wide_chains: BoolProperty(name="Twist-free tails & ribbons", default=False,
+                              description="Give tails, ribbons and accessories a width, so they swing without "
+                                          "twisting around themselves")
     phys_kind: EnumProperty(name="Kind", default="hair", items=_PHYS_KINDS)
     phys_count: IntProperty(name="Bones", default=3, min=1, max=12, description="Bones in a new chain")
     phys_length: FloatProperty(name="Length", default=0.0, min=0.0, soft_max=2.0, subtype="DISTANCE",

@@ -515,11 +515,12 @@ def body_capsules(fit_arm, meshes, bones=CAPSULE_BONES, percentile=0.6):
 
 # --------------------------------------------------------------------------- vmdl
 def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
-               twins=None):
+               twins=None, wide=False):
     """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
     (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
     collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
-    and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  Returns dict(chains, jiggle, capsules, bones)."""
+    and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``wide``: give tails,
+    ribbons and accessories a width.  Returns dict(chains, jiggle, capsules, bones)."""
     from ..core.pipeline import vmdl
     stiffness = stiffness or {}
     res = {"chains": 0, "jiggle": 0, "capsules": 0, "bones": 0}
@@ -534,7 +535,7 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
             vmdl.add_jiggle_bone(doc, ch.joints[0].name, P.jiggle_params(ln, k))
             res["jiggle"] += 1
             continue
-        vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules))
+        vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide))
         res["chains"] += 1
     if capsules and chains and meshes:
         by_source = {t.source: t for t in (twins or [])}

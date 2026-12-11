@@ -195,6 +195,7 @@ class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
         row.prop(p, "smooth_cloth")
         row.operator("source2.physics_smooth", text="", icon="MOD_SMOOTH")
         col.prop(p, "phys_stiffness")
+        col.prop(p, "wide_chains")
         col.prop(p, "cloth_collision")
         col.prop(p, "jiggle_mode")
 

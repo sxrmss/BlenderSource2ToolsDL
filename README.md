@@ -100,6 +100,7 @@ Open **Hair & cloth physics** under this panel to adjust:
 | **Add chain** | Your model has no hair bones? Select a bone, pick how many bones you want, add a chain and paint it. Its length comes from the *Kind* and your model's height; set *Length* to choose it, or turn on *To 3D cursor* and put the cursor at the tip of the hair, tail or hem first. |
 | **Smooth cloth weights** | How many times BIND blends the weights of skirts, coats and sleeves between their chains, so they bend as one surface instead of stiff strips. The button next to it smooths once more (selected bones, or all of them). |
 | **Stiffness** | How strongly hair and cloth hold their shape. |
+| **Twist-free tails & ribbons** | Gives tails, ribbons and accessories a width, so they don't twist around themselves. |
 | **Skirt & coat collide with the legs** | Build fits collision capsules to your model's legs. |
 | **Jiggle** | Soft-body bones as short cloth chains (default) or as ModelDoc jiggle bones. |
 

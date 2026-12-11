@@ -28,7 +28,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from . import scene as S
 
 __all__ = ["KINDS", "KIND_LABELS", "SHEET_KINDS", "Joint", "Chain", "classify", "ascii_name", "detect_chains", "joint_params",
-           "jiggle_params", "PRESETS", "JIGGLE_KINDS"]
+           "preset", "jiggle_params", "PRESETS", "JIGGLE_KINDS", "WIDE_KINDS"]
 
 KINDS = ("hair", "skirt", "coat", "sleeve", "ribbon", "tail", "accessory", "cloth", "breast")
 KIND_LABELS = {"hair": "Hair", "skirt": "Skirt", "coat": "Coat / cape", "sleeve": "Hanging sleeve",
@@ -345,20 +345,35 @@ def _depths(joints):
 
 COLLIDE_RADIUS = {"skirt": 1.0, "coat": 0.8}      # joint radius (inches) of the kinds that collide with the legs
 SHEET_KINDS = ("skirt", "coat", "sleeve", "cloth")  # surfaces: their weights should blend between chains
+WIDE_KINDS = ("tail", "ribbon", "accessory")        # strands given a width, which keeps them from twisting
+WIDE_SIDES = 4
+WIDE_RADIUS = (0.35, 0.5, 3.0)                      # of the mean link length; limits in inches
 
 
-def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collide: bool = False) -> List[dict]:
-    """ModelDoc ``ClothChain`` joint settings for every joint of ``chain`` (joint positions in Source inches times
-    ``unit``).  ``stiffness`` scales the pull towards the animated pose (>1 = stiffer).  ``collide``: skirts and
-    coats collide with the cloth capsules (only sensible when the capsules fit the model)."""
-    pr = dict(PRESETS.get(chain.kind, PRESETS["cloth"]))
-    if collide and chain.kind in COLLIDE_RADIUS:
-        pr["radius"] = COLLIDE_RADIUS[chain.kind]
-        if chain.kind == "skirt":
+def preset(kind: str, collide: bool = False) -> Dict[str, float]:
+    """Solver settings of a chain kind (a copy)."""
+    pr = dict(PRESETS.get(kind, PRESETS["cloth"]))
+    if collide and kind in COLLIDE_RADIUS:
+        pr["radius"] = COLLIDE_RADIUS[kind]
+        if kind == "skirt":
             # The leg capsules supply displacement during a stride. Limit free swing at rest.
             pr["stray"] *= 0.72
             pr["damping"] = 0.18
+    return pr
+
+
+def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collide: bool = False,
+                 wide: bool = False) -> List[dict]:
+    """ModelDoc ``ClothChain`` joint settings for every joint of ``chain`` (joint positions in Source inches times
+    ``unit``).  ``stiffness`` scales the pull towards the animated pose (>1 = stiffer).  ``collide``: skirts and
+    coats collide with the cloth capsules (only sensible when the capsules fit the model).  ``wide``: give tails,
+    ribbons and accessories a width."""
+    pr = preset(chain.kind, collide)
     depth, dist = _depths(chain.joints)
+    wide = wide and chain.kind in WIDE_KINDS
+    links = [_dist(j.pos, chain.joints[j.parent].pos) / unit for j in chain.joints if j.parent >= 0]
+    frac, low, high = WIDE_RADIUS
+    width = max(low, min(high, frac * sum(links) / max(len(links), 1)))
     deepest = max(depth) or 1
     out = []
     for k, j in enumerate(chain.joints):
@@ -374,13 +389,15 @@ def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collid
             d["allow_rotation"] = True
         d.update({
             "goal_strength": round(goal, 4), "goal_damping": pr["damping"], "gravity_z": pr["gravity"],
-            "twist_relax": (0.18 if chain.kind == "hair" else 1.0) if j.simulate else 0.0,
+            "twist_relax": (0.18 if chain.kind == "hair" else 1.0) if j.simulate and not wide else 0.0,
             "world_collision": False, "world_friction": 0.0,
             "ground_friction": 0.0, "collision_radius": round(pr["radius"], 4) if j.simulate else 0.0,
             "stray_radius": round(max(dist[k] / unit * pr["stray"], 0.25), 4) if j.simulate else 0.0,
             "stray_radius_stretchiness": 0.0, "friction": pr["friction"] if j.simulate else 0.0,
             "bend_spring": pr["bend"], "torsion_spring": 0.0, "extra_iterations": 0, "suspender": 0.0,
         })
+        if wide:
+            d.update({"extrude_sides": WIDE_SIDES, "extrude_radius": round(width, 4), "extrude_twist": 90.0})
         if not pr["radius"]:
             # a zero-radius joint still collides as a point unless it leaves every layer
             for layer in range(4):

@@ -1,4 +1,7 @@
 """Cloth proxies: reading them back, what they drive, removing the ones a swap no longer needs."""
+import math
+
+from source2_tools.core import physics as P
 from source2_tools.core import scene as S
 from source2_tools.core.formats import dmx_model, kv3
 from source2_tools.core.pipeline import vmdl
@@ -56,3 +59,32 @@ def test_hero_proxy_stays_while_something_follows_it(tmp_path):
     doc = _doc(back_solve_joints=False, add_bones_to_render_mesh=True)
     assert vmdl.remove_stale_proxies(doc, str(tmp_path)) == []
     assert len(vmdl.softbody(doc)["children"]) == 2
+
+
+# --------------------------------------------------------------------------- chains and sheets
+def skirt(n=8, links=3, radius=8.0, arc=2 * math.pi, kind="skirt", prefix="skirt", sk=None):
+    sk = sk or S.Skeleton([S.Bone("pelvis", -1, (0, 0, 40))])
+    world = [w[0] for w in sk.world_transforms()]
+    chains = []
+    for c in range(n):
+        a = arc * c / n
+        joints = []
+        for r in range(links + 1):
+            rad = radius + r
+            p = (rad * math.cos(a), rad * math.sin(a), 40 - 5.0 * r)
+            name = "%s_%d_%d" % (prefix, c, r)
+            parent = 0 if r == 0 else len(sk.bones) - 1
+            sk.bones.append(S.Bone(name, parent, tuple(x - y for x, y in zip(p, world[parent]))))
+            world.append(p)
+            joints.append(P.Joint(name, r - 1, r > 0, p, end=r == links, name=name))
+        chains.append(P.Chain(joints[0].name, kind, "pelvis", joints))
+    return sk, chains
+
+
+def test_wide_chains():
+    _sk, chains = skirt(n=1, kind="tail")
+    wide = P.joint_params(chains[0], wide=True)
+    assert all(j["extrude_sides"] == 4 and j["twist_relax"] == 0.0 for j in wide)
+    assert "extrude_sides" not in P.joint_params(chains[0])[0]
+    _sk, chains = skirt(n=1, kind="hair")
+    assert "extrude_sides" not in P.joint_params(chains[0], wide=True)[0]

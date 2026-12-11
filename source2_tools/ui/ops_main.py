@@ -267,7 +267,7 @@ class SOURCE2_OT_build(bpy.types.Operator):
             with state.progress("Build") as pr:
                 res = hw.build_mod(sw, p.mod_name.strip(), replace_meshes=repl or None, install=p.install, log=log,
                                    progress=pr, keep_shape=p.keep_shape, jiggle_mode=p.jiggle_mode,
-                                   cloth_collision=p.cloth_collision,
+                                   cloth_collision=p.cloth_collision, wide_chains=p.wide_chains,
                                    physics_stiffness={k: p.phys_stiffness for k in physics.KINDS},
                                    export_dir=bpy.path.abspath(p.export_dir) if p.export_dir.strip() else "")
             if not res.ok:
