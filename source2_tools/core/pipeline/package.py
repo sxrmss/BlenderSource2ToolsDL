@@ -63,6 +63,8 @@ def build_ship_list(game_dir: str, vmdl_c: str, custom_outputs: Iterable[str] = 
         if low.endswith(NEVER_SHIP_EXTENSIONS) or not low.endswith(SHIP_EXTENSIONS):
             continue
         rel = game_relative(game_dir, p)
+        if reader is not None and rel.startswith("materials/default/") and rel in reader:
+            continue                                # the game's own: replacing it would change every material
         if reader is not None and rel.endswith(".vtex_c") and rel in reader:
             e = reader.entries[rel]
             if e.size == os.path.getsize(p) and e.crc == _crc_file(p):
