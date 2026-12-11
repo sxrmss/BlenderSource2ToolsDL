@@ -711,8 +711,7 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
             res["jiggle"] += 1
             continue
         vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide,
-                                                             feel=(feel or {}).get(ch.kind), hits=hits,
-                                                             wind=wind > 0.0))
+                                                             feel=(feel or {}).get(ch.kind), hits=hits))
         res["chains"] += 1
     if wind > 0.0 and chains:
         vmdl.add_wind(doc, wind)

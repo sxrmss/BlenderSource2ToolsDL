@@ -34,7 +34,7 @@ def _shift(pose, dx):
     return (pose[0][0] + dx,) + tuple(pose[0][1:]), pose[1]
 
 
-def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), feel=None, hits=None, wind=False):
+def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), feel=None, hits=None):
     """``[{"joints" (as for ``cloth_model``), "bones" (Blender names), "anchor", "rest" (poses local to it)}]`` and the
     settings joints get when they don't name them.  ``skip``: kinds left out."""
     skel, names = exporter.collect_skeleton(arm)
@@ -46,7 +46,7 @@ def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), fee
         if ch.kind in skip or len(ch.joints) < 2:
             continue
         params = P.joint_params(ch, 1.0, (stiffness or {}).get(ch.kind, 1.0), collide=collide, wide=wide,
-                                feel=(feel or {}).get(ch.kind), hits=hits, wind=wind)
+                                feel=(feel or {}).get(ch.kind), hits=hits)
         joints = [{"name": d["joint_name"], "parent": d.get("joint_parent"), "params": d,
                    "pos": tuple(world[index[j.name]][0]), "rot": tuple(world[index[j.name]][1])}
                   for j, d in zip(ch.joints, params)]
@@ -59,7 +59,7 @@ def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), fee
 
 
 def bake(arm, meshes=(), doc=None, stiffness=None, collide=False, wide=False, skip=(), speed=0.0, progress=None,
-         feel=None, body=False, wind=False):
+         feel=None, body=False):
     """Simulate the physics bones over the armature's action and key them there.  ``doc``: the hero's vmdl;
     ``speed``: how fast the hero runs forward meanwhile (inches a second).  Returns (bones keyed, frames)."""
     ad = arm.animation_data
@@ -68,7 +68,7 @@ def bake(arm, meshes=(), doc=None, stiffness=None, collide=False, wide=False, sk
         raise ValueError("Load an animation on your model first.")
     solid = physics.body_shapes(arm, meshes) if body and meshes else []
     hits = physics.body_hits(arm, solid, collide) if solid else None
-    chains, defaults = setup(arm, doc, stiffness, collide, wide, skip, feel, hits, wind)
+    chains, defaults = setup(arm, doc, stiffness, collide, wide, skip, feel, hits)
     if not chains:
         raise ValueError("The model has no physics bones to move.")
     sim = cloth_sim.ClothSim([c["joints"] for c in chains], None, [defaults] * len(chains))

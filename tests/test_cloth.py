@@ -231,11 +231,10 @@ def test_wind_starts_by_itself():
 
 
 
-def test_wind_needs_width():
+def test_wind_leaves_chains_as_they_are():
+    # the game blows on a plain chain as on a rope (vphysics2 0x287530), so wind needs no width
     _sk, chains = skirt(n=1, kind="hair")
-    assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 4
-    _sk, chains = skirt(n=1, kind="breast")
-    assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 0
+    assert P.joint_params(chains[0])[0]["extrude_sides"] == 0
 
 
 def test_parts_shown_with_a_body_group():

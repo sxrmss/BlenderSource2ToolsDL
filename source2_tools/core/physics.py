@@ -400,17 +400,15 @@ def preset(kind: str, collide: bool = False, feel: Optional[Dict[str, float]] = 
 
 
 def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collide: bool = False,
-                 wide: bool = False, feel: Optional[Dict[str, float]] = None, hits: Optional[Dict[str, Sequence[bool]]] = None,
-                 wind: bool = False) -> List[dict]:
+                 wide: bool = False, feel: Optional[Dict[str, float]] = None, hits: Optional[Dict[str, Sequence[bool]]] = None) -> List[dict]:
     """ModelDoc ``ClothChain`` joint settings for every joint of ``chain`` (joint positions in Source inches times
     ``unit``).  ``stiffness`` scales the pull towards the animated pose (>1 = stiffer).  ``collide``: skirts and
     coats collide with the cloth capsules (only sensible when the capsules fit the model).  ``wide``: give tails,
     ribbons and accessories a width.  ``feel``: see ``preset``.  ``hits``: {joint: which of the four collision
-    layers it collides with}, for cloth that collides with the body.  ``wind``: give it a width, which the wind needs
-    to push on."""
+    layers it collides with}, for cloth that collides with the body."""
     pr = preset(chain.kind, collide, feel)
     depth, dist = _depths(chain.joints)
-    wide = (wide and chain.kind in WIDE_KINDS) or (wind and chain.kind not in JIGGLE_KINDS)
+    wide = wide and chain.kind in WIDE_KINDS
     links = [_dist(j.pos, chain.joints[j.parent].pos) / unit for j in chain.joints if j.parent >= 0]
     frac, low, high = WIDE_RADIUS
     width = max(low, min(high, frac * sum(links) / max(len(links), 1)))
