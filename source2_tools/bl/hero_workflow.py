@@ -761,7 +761,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
     ribbons and accessories get a width that keeps them from twisting.
     ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``)."""
     from ..core.pipeline import compile as s2compile
-    from ..core.pipeline import package, paths, vmdl
+    from ..core.pipeline import compiled, package, paths, vmdl
     from . import materials_export, physics, validate
 
     res = BuildResult()
@@ -915,6 +915,17 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             except OSError:
                 pass
             return res
+
+        driven = compiled.cloth_driven_bones(cres.vmdl_c, st.source2viewer())
+        allowed = {rig.s2_name(b) for a in arms for b in physics.extra_bones(a)} | vmdl.cloth_joint_names(doc, mod_dir)
+        stolen = compiled.stolen_bones(driven or (), allowed)
+        if stolen:
+            raise WorkflowError("The cloth would take over the body (%s): the model would be stuck in its bind pose. "
+                                "Check the weights of your cloth sheet." % ", ".join(stolen[:6]))
+        frozen = compiled.frozen_bones(driven or (), scene.skeleton, [t.name for t in twins])
+        if frozen:
+            say("WARNING: these parts hang from the hero's own cloth and won't follow the animation: "
+                + ", ".join(frozen[:6]))
 
         _step(progress, 0.85, "Packing VPK")
         ship = package.build_ship_list(cres.game_dir, cres.vmdl_c, cres.custom_outputs, dl)

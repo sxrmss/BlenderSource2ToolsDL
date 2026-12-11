@@ -183,3 +183,27 @@ def test_cloth_never_drives_the_body():
     CP.free_body(own, {1})
     assert own.weights[:2] == [[(0, 1.0)], [(1, 1.0)]]
     assert own.vertex_floats["cloth_enable"] == [0.0, 1.0, 0.0]
+
+
+def test_cloth_moving_the_body_is_caught():
+    from source2_tools.core.pipeline import compiled
+    text = """m_CtrlName =
+        [
+            "leg_upper_L",
+            "skirt_1",
+            "$cloth_m0p0",
+            "pelvis_fit",
+        ]
+        m_nStaticNodes = 1
+        m_nRotLockStaticNodes = 1"""
+    driven = compiled.parse_cloth_driven(text)
+    assert driven == {"skirt_1", "pelvis_fit"}                # the fixed leg only collides
+    assert compiled.stolen_bones(driven, ["Skirt_1"]) == ["pelvis_fit"]
+    assert compiled.parse_cloth_driven("no cloth here") == set()
+
+
+def test_parts_below_the_cloth_are_found():
+    from source2_tools.core.pipeline import compiled
+    sk = S.Skeleton([S.Bone("root", -1), S.Bone("Cape", 0), S.Bone("pin", 1), S.Bone("gem_fit", 2), S.Bone("arm_fit", 0)])
+    assert compiled.frozen_bones({"cape"}, sk, ["gem_fit", "arm_fit"]) == ["gem_fit"]
+    assert compiled.frozen_bones(set(), sk, ["gem_fit", "arm_fit"]) == []
