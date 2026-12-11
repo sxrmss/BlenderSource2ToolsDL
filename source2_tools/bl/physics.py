@@ -684,13 +684,13 @@ def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide
 
 # --------------------------------------------------------------------------- vmdl
 def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
-               twins=None, proxied=(), wide=False, feel=None, body=False):
+               twins=None, proxied=(), wide=False, feel=None, body=False, wind=0.0):
     """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
     (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
     collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
     and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``proxied``: chains left out because a
     cloth proxy drives their bones; ``wide``: give tails, ribbons and accessories a width; ``feel``: {kind: see
-    ``core.physics.preset``}; ``body``: hair and capes collide with the body.  Returns dict(chains, jiggle,
+    ``core.physics.preset``}; ``body``: hair and capes collide with the body; ``wind``: miles per hour.  Returns dict(chains, jiggle,
     capsules, bones)."""
     from ..core.pipeline import vmdl
     stiffness = stiffness or {}
@@ -711,8 +711,11 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
             res["jiggle"] += 1
             continue
         vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide,
-                                                             feel=(feel or {}).get(ch.kind), hits=hits))
+                                                             feel=(feel or {}).get(ch.kind), hits=hits,
+                                                             wind=wind > 0.0))
         res["chains"] += 1
+    if wind > 0.0 and chains:
+        vmdl.add_wind(doc, wind)
     if capsules and chains and meshes:
         by_source = {t.source: t for t in (twins or [])}
         for s2, p0, p1, r0, r1 in body_capsules(fit_arm, meshes):

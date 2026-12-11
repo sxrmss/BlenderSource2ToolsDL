@@ -215,3 +215,22 @@ def test_body_taken_by_our_own_sheet_is_found(tmp_path):
     _save(tmp_path / "proxy.dmx", ENABLE, [(1, 1), (0, 1), (1, 1)])               # simulated, but follows the pelvis
     allowed = {"coat"} | vmdl.cloth_joint_names(_doc(), str(tmp_path), ["proxy"])
     assert compiled.stolen_bones({"coat", "pelvis", "tag"}, allowed) == ["pelvis"]
+
+
+def test_wind_starts_by_itself():
+    doc = _doc()
+    vmdl.add_wind(doc, 8.0)
+    vmdl.add_wind(doc, 5.0)
+    winds = [n for n in kv3.walk(doc) if n.get("_class") == "ClothEffectWind"]
+    auto = [n for n in kv3.walk(doc) if n.get("game_class") == "cloth_auto_effect"]
+    assert [w["wind_speed_mph"] for w in winds] == [5.0] and len(auto) == 1
+    assert auto[0]["game_keys"]["name"] == winds[0]["name"]
+
+
+
+
+def test_wind_needs_width():
+    _sk, chains = skirt(n=1, kind="hair")
+    assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 4
+    _sk, chains = skirt(n=1, kind="breast")
+    assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 0

@@ -110,6 +110,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
     cloth_collision: BoolProperty(name="Skirt & coat collide with the legs", default=True,
                                   description="Build fits collision capsules to your model's legs (they replace "
                                               "the hero's own cloth capsules)")
+    wind: FloatProperty(name="Wind", default=0.0, min=0.0, max=30.0, precision=0, step=100,
+                        description="Wind across the map, in miles an hour: hair and cloth keep moving while the hero "
+                                    "stands still (0 = none, try 5 to 10). The preview doesn't show it")
     body_collision: BoolProperty(name="Hair & capes hit the body", default=False,
                                  description="Hair, capes, tails and ribbons rest on the chest, head and arms instead "
                                              "of passing through them")

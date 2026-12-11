@@ -205,7 +205,7 @@ class SOURCE2_OT_physics_preview(bpy.types.Operator):
                         vmdl.load(path) if os.path.isfile(path) else None,
                         {k: p.phys_stiffness for k in P.KINDS}, p.cloth_collision, p.wide_chains,
                         P.JIGGLE_KINDS if p.jiggle_mode == "jiggle" else (), p.preview_speed, pr,
-                        state.physics_feel(p), p.body_collision)
+                        state.physics_feel(p), p.body_collision, p.wind > 0.0)
             except ValueError as e:
                 raise state.UserError(str(e))
             if not bpy.app.background and not context.screen.is_animation_playing:

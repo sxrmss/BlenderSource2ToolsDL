@@ -472,6 +472,26 @@ def add_cloth_chain(doc: Document, name: str, joints: List[dict]) -> dict:
     return node
 
 
+WIND = "source2_tools_wind"
+
+
+def add_wind(doc: Document, mph: float) -> None:
+    """A wind that blows across the map, on all the hero's cloth, from the moment the hero appears."""
+    kids = _physics_folder(doc)
+    kids[:] = [c for c in kids if c.get("name") != WIND]
+    kids.append({"_class": "ClothEffectWind", "name": WIND, "wind_speed_mph": float(mph), "time_multiplier": 1.0,
+                 "angles": [0.0, 180.0, 0.0], "cloth_air_density": 1.0, "vortex_choppiness": 2.0, "vortex_count": 3,
+                 "vortex_max_speed_mph": float(mph) * 0.5, "vortex_cell_size": 64.0})
+    data = find_list(doc, "GameDataList")
+    if data is None:
+        data = {"_class": "GameDataList", "children": []}
+        _root_children(doc).append(data)
+    # the game starts the effect named here by itself
+    data["children"][:] = [c for c in data["children"] if c.get("game_class") != "cloth_auto_effect"]
+    data["children"].append({"_class": "GenericGameData", "name": "", "game_class": "cloth_auto_effect",
+                             "game_keys": {"name": WIND}})
+
+
 def remove_cloth_capsules(doc: Document) -> int:
     """Remove every cloth collision shape that was not added by this module.  Returns how many."""
     sb = softbody(doc, create=False)

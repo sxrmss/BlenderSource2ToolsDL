@@ -795,7 +795,7 @@ def export_build(mod_dir, ship, out_dir):
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
               cloth_collision=False, export_dir="", cloth_sheets=False, wide_chains=False, physics_feel=None,
-              body_collision=False):
+              body_collision=False, wind=0.0):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
@@ -940,7 +940,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                 res.physics = physics.write_vmdl(doc, a, meshes, jiggle_mode=jiggle_mode,
                                                  stiffness=physics_stiffness, capsules=cloth_collision,
                                                  twins=twins, proxied=proxied, wide=wide_chains, feel=physics_feel,
-                                                 body=body_collision, log=say)
+                                                 body=body_collision, wind=wind, log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
 

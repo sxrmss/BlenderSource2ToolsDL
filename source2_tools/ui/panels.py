@@ -208,6 +208,7 @@ class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
         col.prop(p, "wide_chains")
         col.prop(p, "cloth_collision")
         col.prop(p, "body_collision")
+        col.prop(p, "wind")
         col.prop(p, "jiggle_mode")
 
 
