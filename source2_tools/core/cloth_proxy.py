@@ -37,7 +37,7 @@ def cloth_maps(kind: str, stiffness: float = 1.0, collide: bool = False, feel=No
                 "cloth_goal_damping": pr["damping"], "cloth_gravity": GRAVITY * pr["gravity"],
                 "cloth_friction": pr["friction"], "cloth_collision_radius": pr["radius"],
                 "cloth_stray_radius": max(distance * pr["stray"], 0.25),
-                **{layer: 1.0 if pr["radius"] else 0.0 for layer in LAYERS}}
+                **{layer: 1.0 if pr["radius"] and layer == LAYERS[0] else 0.0 for layer in LAYERS}}
     return at
 
 

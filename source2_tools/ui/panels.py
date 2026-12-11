@@ -207,6 +207,7 @@ class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
         col.operator("source2.cloth_proxy", icon="MOD_CLOTH")
         col.prop(p, "wide_chains")
         col.prop(p, "cloth_collision")
+        col.prop(p, "body_collision")
         col.prop(p, "jiggle_mode")
 
 

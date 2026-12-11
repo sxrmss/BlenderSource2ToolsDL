@@ -484,7 +484,7 @@ def remove_cloth_capsules(doc: Document) -> int:
 
 
 def add_cloth_capsule(doc: Document, name: str, bone: str, point0, point1, radius0: float,
-                      radius1: Optional[float] = None) -> dict:
+                      radius1: Optional[float] = None, layers=(True,) * 4) -> dict:
     """Add (or replace) a capsule the cloth collides with.  Points are in ``bone``'s local space (inches)."""
     kids = _physics_folder(doc)
     # Stock capsules may live directly under Softbody or in another folder.
@@ -495,8 +495,8 @@ def add_cloth_capsule(doc: Document, name: str, bone: str, point0, point1, radiu
                                                        and c.get("name") == name)]
     node = {
         "_class": "ClothShapeCapsule", "name": name, "parent_bone": bone,
-        "cloth_collision_layer0": True, "cloth_collision_layer1": True, "cloth_collision_layer2": True,
-        "cloth_collision_layer3": True, "cloth_collision_priority": 0, "vertex_map": "",
+        **{"cloth_collision_layer%d" % k: bool(on) for k, on in enumerate(layers)},
+        "cloth_collision_priority": 0, "vertex_map": "",
         "inverted_collision": False, "planarize": False, "bounciness": 0.0,
         "radius0": float(radius0), "radius1": float(radius0 if radius1 is None else radius1),
         "point0": [float(c) for c in point0], "point1": [float(c) for c in point1],

@@ -34,7 +34,7 @@ def _shift(pose, dx):
     return (pose[0][0] + dx,) + tuple(pose[0][1:]), pose[1]
 
 
-def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), feel=None):
+def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), feel=None, hits=None):
     """``[{"joints" (as for ``cloth_model``), "bones" (Blender names), "anchor", "rest" (poses local to it)}]`` and the
     settings joints get when they don't name them.  ``skip``: kinds left out."""
     skel, names = exporter.collect_skeleton(arm)
@@ -46,7 +46,7 @@ def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), fee
         if ch.kind in skip or len(ch.joints) < 2:
             continue
         params = P.joint_params(ch, 1.0, (stiffness or {}).get(ch.kind, 1.0), collide=collide, wide=wide,
-                                feel=(feel or {}).get(ch.kind))
+                                feel=(feel or {}).get(ch.kind), hits=hits)
         joints = [{"name": d["joint_name"], "parent": d.get("joint_parent"), "params": d,
                    "pos": tuple(world[index[j.name]][0]), "rot": tuple(world[index[j.name]][1])}
                   for j, d in zip(ch.joints, params)]
@@ -59,19 +59,22 @@ def setup(arm, doc=None, stiffness=None, collide=False, wide=False, skip=(), fee
 
 
 def bake(arm, meshes=(), doc=None, stiffness=None, collide=False, wide=False, skip=(), speed=0.0, progress=None,
-         feel=None):
+         feel=None, body=False):
     """Simulate the physics bones over the armature's action and key them there.  ``doc``: the hero's vmdl;
     ``speed``: how fast the hero runs forward meanwhile (inches a second).  Returns (bones keyed, frames)."""
     ad = arm.animation_data
     act = ad.action if ad is not None else None
     if act is None:
         raise ValueError("Load an animation on your model first.")
-    chains, defaults = setup(arm, doc, stiffness, collide, wide, skip, feel)
+    solid = physics.body_shapes(arm, meshes) if body and meshes else []
+    hits = physics.body_hits(arm, solid, collide) if solid else None
+    chains, defaults = setup(arm, doc, stiffness, collide, wide, skip, feel, hits)
     if not chains:
         raise ValueError("The model has no physics bones to move.")
     sim = cloth_sim.ClothSim([c["joints"] for c in chains], None, [defaults] * len(chains))
     by_s2 = {rig.s2_name(b): b.name for b in arm.data.bones}
-    shapes = [(by_s2[n],) + tuple(r) for n, *r in physics.body_capsules(arm, meshes)] if collide and meshes else []
+    shapes = [(by_s2[n], *r, 1 if solid else 15) for n, *r in physics.body_capsules(arm, meshes)] if collide and meshes else []
+    shapes += [(by_s2[n], p0, p1, r0, r1, 1 << layer) for n, p0, p1, r0, r1, layer in solid]
 
     scene = bpy.context.scene
     first, last = (int(round(x)) for x in act.frame_range)
@@ -95,8 +98,8 @@ def bake(arm, meshes=(), doc=None, stiffness=None, collide=False, wide=False, sk
         start = _shift(home, travelled)
         pose = [[_mul(bones.get(c["anchor"], start), r) for r in c["rest"]] for c in chains]
         caps = []
-        for n, p0, p1, r0, r1 in shapes:
-            caps.append((_mul(bones[n], (p0, home[1]))[0], _mul(bones[n], (p1, home[1]))[0], r0, r1))
+        for n, p0, p1, r0, r1, bits in shapes:
+            caps.append((_mul(bones[n], (p0, home[1]))[0], _mul(bones[n], (p1, home[1]))[0], r0, r1, bits))
         return pose, caps
 
     rate = cloth_sim.RATE

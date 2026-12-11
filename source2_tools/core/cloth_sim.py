@@ -11,7 +11,7 @@ from typing import Dict, List, Sequence, Tuple
 from . import scene as S
 from .cloth_model import compile_cloth, node_base_rotation
 
-__all__ = ["RATE", "ClothSim", "lerp_pose"]
+__all__ = ["RATE", "ClothSim", "clearance", "lerp_pose"]
 
 RATE = 64                                              # steps a second
 Pose = Tuple[tuple, tuple]                             # (position, rotation)
@@ -63,7 +63,7 @@ def lerp_pose(a: Pose, b: Pose, t: float) -> Pose:
 
 class ClothSim(object):
     """``chains`` as for ``cloth_model.compile_cloth``.  A pose is ``[[(position, rotation) per joint] per chain]``.
-    ``capsules``: ``[(p0, p1, r0, r1)]``, placed anew for every step."""
+    ``capsules``: ``[(p0, p1, r0, r1, collision layers as bits)]``, placed anew for every step."""
 
     def __init__(self, chains: Sequence[List[dict]], params=None, defaults=None):
         self.chains = chains
@@ -126,7 +126,8 @@ class ClothSim(object):
             prev[i] = _toward(p, prev[i], 1.0 - v)
         for shape in capsules:
             for i in self.hits:
-                pos[i] = _push_out(pos[i], nodes[i]["collision_radius"], shape)
+                if nodes[i]["layers"] & shape[4]:
+                    pos[i] = _push_out(pos[i], nodes[i]["collision_radius"], shape)
 
     def bones(self, pose) -> List[List[Pose]]:
         """Where the simulation puts every joint; ``pose`` is the animation's."""
@@ -175,8 +176,24 @@ class ClothSim(object):
         return out
 
 
+def clearance(p, capsule) -> float:
+    """Distance from ``p`` to the surface of a capsule (negative inside)."""
+    c, r = _nearest(p, capsule)
+    return _len(_sub(p, c)) - r
+
+
 def _push_out(p, radius, capsule):
-    c0, c1, r0, r1 = capsule
+    c, r = _nearest(p, capsule)
+    d = _sub(p, c)
+    n, reach = _len(d), r + radius
+    if n >= reach:
+        return p
+    return _add(c, tuple(x * reach / n for x in d)) if n > 1e-5 else _add(p, (0.0, 0.0, reach))
+
+
+def _nearest(p, capsule):
+    """(centre, radius) of the sphere of a capsule that ``p`` is up against."""
+    c0, c1, r0, r1 = capsule[:4]
     d = _sub(c1, c0)
     length = _len(d)
     if length - (r1 - r0) <= 0.5:
@@ -188,8 +205,4 @@ def _push_out(p, radius, capsule):
         side = _len(_sub(q, (a[0] * along, a[1] * along, a[2] * along)))
         t = min(max((along + (r1 - r0) / length * side) / length, 0.0), 1.0)
         c, r = _toward(c0, c1, t), r0 + (r1 - r0) * t
-    d = _sub(p, c)
-    n, reach = _len(d), r + radius
-    if n >= reach:
-        return p
-    return _add(c, tuple(x * reach / n for x in d)) if n > 1e-5 else _add(p, (0.0, 0.0, reach))
+    return c, r

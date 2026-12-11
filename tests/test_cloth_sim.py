@@ -142,3 +142,27 @@ def test_short_ends_are_lengthened():
     assert moved == ["b", "b"]
     assert hair.joints[2].pos == pytest.approx((0, 0, 34)) and long_.joints[2].pos == (0, 0, 33)
     assert jiggle.joints[2].pos == (6.0, 0.0, 37.0)
+
+
+def test_joints_hit_only_the_layers_they_are_clear_of():
+    from source2_tools.core import physics as P
+    ch = P.Chain("a", "hair", "head", [P.Joint("a", -1, False, (0, 0, 9), name="a"), P.Joint("b", 0, True, (0, 0, 4), name="b")])
+    off = P.joint_params(ch)[1]
+    on = P.joint_params(ch, hits={"b": (False, True, False, True)})[1]
+    assert off["collision_radius"] == 0.0 and not off["collision_layer_1"]
+    assert on["collision_radius"] == P.HIT_RADIUS
+    assert [on["collision_layer_%d" % k] for k in range(4)] == [False, True, False, True]
+
+
+def test_the_preview_respects_layers():
+    for bits, moved in ((1, True), (2, False)):
+        ch = chain(gravity_z=0.0, collision_radius=0.4, collision_layer_0=True, collision_layer_1=False)
+        sim = C.ClothSim([ch])
+        sim.reset(pose(ch))
+        for _ in range(20):
+            sim.step(pose(ch), [((1.0, 0.0, 42.0), (1.0, 0.0, 42.0), 3.0, 3.0, bits)])
+        assert (abs(sim.bones(pose(ch))[0][2][0][0]) > 0.5) == moved
+
+
+def test_clearance():
+    assert C.clearance((5.0, 0.0, 5.0), ((0, 0, 0), (0, 0, 10), 2.0, 2.0, 1)) == pytest.approx(3.0)

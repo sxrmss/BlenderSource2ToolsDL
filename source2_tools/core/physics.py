@@ -371,6 +371,7 @@ def _depths(joints):
     return depth, dist
 
 
+HIT_RADIUS = 0.4                                  # of a joint that collides with the body
 COLLIDE_RADIUS = {"skirt": 1.0, "coat": 0.8}      # joint radius (inches) of the kinds that collide with the legs
 SHEET_KINDS = ("skirt", "coat", "sleeve", "cloth")  # surfaces: their weights should blend between chains
 WIDE_KINDS = ("tail", "ribbon", "accessory")        # strands given a width, which keeps them from twisting
@@ -399,11 +400,12 @@ def preset(kind: str, collide: bool = False, feel: Optional[Dict[str, float]] = 
 
 
 def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collide: bool = False,
-                 wide: bool = False, feel: Optional[Dict[str, float]] = None) -> List[dict]:
+                 wide: bool = False, feel: Optional[Dict[str, float]] = None, hits: Optional[Dict[str, Sequence[bool]]] = None) -> List[dict]:
     """ModelDoc ``ClothChain`` joint settings for every joint of ``chain`` (joint positions in Source inches times
     ``unit``).  ``stiffness`` scales the pull towards the animated pose (>1 = stiffer).  ``collide``: skirts and
     coats collide with the cloth capsules (only sensible when the capsules fit the model).  ``wide``: give tails,
-    ribbons and accessories a width.  ``feel``: see ``preset``."""
+    ribbons and accessories a width.  ``feel``: see ``preset``.  ``hits``: {joint: which of the four collision
+    layers it collides with}, for cloth that collides with the body."""
     pr = preset(chain.kind, collide, feel)
     depth, dist = _depths(chain.joints)
     wide = wide and chain.kind in WIDE_KINDS
@@ -436,7 +438,13 @@ def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collid
         d["extrude_sides"] = 0
         if wide:
             d.update({"extrude_sides": WIDE_SIDES, "extrude_radius": round(width, 4), "extrude_twist": 90.0})
-        if not pr["radius"]:
+        mine = (hits or {}).get(d["joint_name"])
+        if mine is not None:
+            for layer in range(4):
+                d["collision_layer_%d" % layer] = bool(mine[layer])
+            if any(mine) and j.simulate:
+                d["collision_radius"] = round(max(pr["radius"], HIT_RADIUS), 4)
+        elif not pr["radius"]:
             # a zero-radius joint still collides as a point unless it leaves every layer
             for layer in range(4):
                 d["collision_layer_%d" % layer] = False

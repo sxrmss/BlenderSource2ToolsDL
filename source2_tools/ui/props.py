@@ -110,6 +110,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
     cloth_collision: BoolProperty(name="Skirt & coat collide with the legs", default=True,
                                   description="Build fits collision capsules to your model's legs (they replace "
                                               "the hero's own cloth capsules)")
+    body_collision: BoolProperty(name="Hair & capes hit the body", default=False,
+                                 description="Hair, capes, tails and ribbons rest on the chest, head and arms instead "
+                                             "of passing through them")
     cloth_sheets: BoolProperty(name="Skirt & coat move as one sheet", default=False,
                                description="Neighbouring skirt and coat bones are simulated as one surface, like "
                                            "Deadlock's own heroes. Off: every chain swings on its own")

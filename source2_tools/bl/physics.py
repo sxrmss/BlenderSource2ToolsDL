@@ -536,6 +536,68 @@ def body_capsules(fit_arm, meshes, bones=CAPSULE_BONES, percentile=0.6):
     return out
 
 
+LEGS, TORSO, HEAD, ARMS = range(4)            # collision layers
+
+
+def body_shapes(fit_arm, meshes):
+    """Capsules for the chest, hips, head and upper arms of the bound model: ``[(bone s2 name, point0, point1,
+    radius0, radius1, layer)]``, in the bone's local Source space (inches).  They stay inside the body: cloth
+    should not be pushed away from it."""
+    by_s2 = {rig.s2_name(b): b for b in fit_arm.data.bones}
+    out = [c + (ARMS,) for c in body_capsules(fit_arm, meshes, ("arm_upper_L", "arm_upper_R"))]
+    chest = next((n for n in ("spine_3", "spine_2", "spine_1", "spine_0") if n in by_s2), None)
+    spine = [n for n in ("spine_2", "spine_1") if n in by_s2 and n != chest]
+    for s2, layer in [(n, TORSO) for n in [chest, "pelvis"] + spine if n in by_s2] + [("head", HEAD)] * ("head" in by_s2):
+        bone, pts = by_s2[s2], []
+        for m in meshes:
+            vg = m.vertex_groups.get(bone.name)
+            if vg is None:
+                continue
+            to_arm = fit_arm.matrix_world.inverted() @ m.matrix_world
+            pts += [to_arm @ v.co for v in m.data.vertices
+                    if any(g.group == vg.index and g.weight >= 0.5 for g in v.groups)]
+        if len(pts) < 12:
+            continue
+
+        def spread(k):
+            v = sorted(p[k] for p in pts)
+            return v[len(v) // 10], v[len(v) - 1 - len(v) // 10]
+
+        (x0, x1), (y0, y1), (z0, z1) = (spread(k) for k in range(3))
+        mid = Vector(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+        r = 0.9 * min(x1 - x0, y1 - y0, (z1 - z0) if layer == HEAD else 1e9) / 2
+        half = max((x1 - x0) / 2 - r, 0.01) if layer == TORSO else 0.01
+        if r <= 0.01:
+            continue
+        inv = rig.frame_of(bone).inverted()
+        p0, p1 = (tuple(round(c, 4) for c in convert.pos_to_source(inv @ (mid + Vector((s * half, 0, 0))))) for s in (-1, 1))
+        out.append((s2, p0, p1, round(r * convert.TO_INCH, 4), round(r * convert.TO_INCH, 4), layer))
+    return out
+
+
+def body_hits(fit_arm, shapes, legs=False):
+    """``{joint name: which of the four collision layers it uses}`` for every chain.  A joint that rests inside a
+    shape doesn't collide with its layer: it would be thrown out of it.  ``legs``: skirts and coats hit the legs."""
+    from ..core import cloth_sim
+    by_s2 = {rig.s2_name(b): b for b in fit_arm.data.bones}
+    placed = []
+    for s2, p0, p1, r0, r1, layer in shapes:
+        f = rig.frame_of(by_s2[s2])
+        placed.append((tuple(convert.pos_to_source(f @ Vector(convert.pos_to_bl(p0)))),
+                       tuple(convert.pos_to_source(f @ Vector(convert.pos_to_bl(p1)))), r0, r1, layer))
+    out = {}
+    for ch in chains_of(fit_arm):
+        for j in ch.joints:
+            use = [False] * 4
+            use[LEGS] = legs and ch.kind in P.COLLIDE_RADIUS
+            if ch.kind not in P.JIGGLE_KINDS and ch.kind != "skirt":
+                for layer in (TORSO, HEAD, ARMS):
+                    near = [cloth_sim.clearance(j.pos, s) for s in placed if s[4] == layer]
+                    use[layer] = bool(near) and min(near) > P.HIT_RADIUS
+            out[j.name] = tuple(use)
+    return out
+
+
 # --------------------------------------------------------------------------- cloth proxies
 def is_proxy(obj) -> bool:
     return bool(obj.get(PROP_PROXY))
@@ -622,17 +684,20 @@ def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide
 
 # --------------------------------------------------------------------------- vmdl
 def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
-               twins=None, proxied=(), wide=False, feel=None):
+               twins=None, proxied=(), wide=False, feel=None, body=False):
     """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
     (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
     collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
     and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``proxied``: chains left out because a
     cloth proxy drives their bones; ``wide``: give tails, ribbons and accessories a width; ``feel``: {kind: see
-    ``core.physics.preset``}.  Returns dict(chains, jiggle, capsules, bones)."""
+    ``core.physics.preset``}; ``body``: hair and capes collide with the body.  Returns dict(chains, jiggle,
+    capsules, bones)."""
     from ..core.pipeline import vmdl
     stiffness = stiffness or {}
     res = {"chains": 0, "jiggle": 0, "capsules": 0, "bones": 0}
     chains = chains_of(fit_arm)
+    shapes = body_shapes(fit_arm, meshes) if body and meshes and chains else []
+    hits = body_hits(fit_arm, shapes, capsules) if shapes else None
     for ch in chains:
         real = [j for j in ch.joints if not j.end]
         res["bones"] += len(ch.joints)
@@ -646,7 +711,7 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
             res["jiggle"] += 1
             continue
         vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide,
-                                                             feel=(feel or {}).get(ch.kind)))
+                                                             feel=(feel or {}).get(ch.kind), hits=hits))
         res["chains"] += 1
     if capsules and chains and meshes:
         by_source = {t.source: t for t in (twins or [])}
@@ -664,8 +729,14 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
                 p1 = S.quat_rotate(S.quat_conj(t.rotation), d)
                 bone = t.name
             p0 = tuple(c * 0.1 for c in p1)
-            vmdl.add_cloth_capsule(doc, "%s_clothCapsule" % s2, bone, p0, p1, r0, r1)
+            vmdl.add_cloth_capsule(doc, "%s_clothCapsule" % s2, bone, p0, p1, r0, r1,
+                                   (True, False, False, False) if shapes else (True,) * 4)
             res["capsules"] += 1
+    by_source = {t.source: t.name for t in (twins or [])}
+    for s2, p0, p1, r0, r1, layer in shapes:
+        vmdl.add_cloth_capsule(doc, "%s_bodyCapsule" % s2, by_source.get(s2, s2), p0, p1, r0, r1,
+                               [k == layer for k in range(4)])
+        res["capsules"] += 1
     if log:
         log("physics: %d cloth chain(s), %d jiggle bone(s), %d collision capsule(s), %d extra bones" % (
             res["chains"], res["jiggle"], res["capsules"], res["bones"]))
