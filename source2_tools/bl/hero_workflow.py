@@ -794,7 +794,7 @@ def export_build(mod_dir, ship, out_dir):
 
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
-              cloth_collision=False, export_dir="", cloth_sheets=False, wide_chains=False):
+              cloth_collision=False, export_dir="", cloth_sheets=False, wide_chains=False, physics_feel=None):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
@@ -892,7 +892,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         proxies, proxied = [], set()
         for a in arms[:1]:
             for mesh, chains, back_solve in physics.cloth_proxies(scene, a, own_proxies, cloth_sheets,
-                                                                  physics_stiffness, cloth_collision):
+                                                                  physics_stiffness, cloth_collision, physics_feel):
                 rel = "%s/%s_%s_cloth%d.dmx" % (os.path.dirname(vmdl_rel), code, slug, len(proxies))
                 proxies.append(("%s_cloth%d" % (slug, len(proxies)), rel, mesh, back_solve))
                 proxied.update(chains)
@@ -938,7 +938,8 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             if physics.extra_bones(a):
                 res.physics = physics.write_vmdl(doc, a, meshes, jiggle_mode=jiggle_mode,
                                                  stiffness=physics_stiffness, capsules=cloth_collision,
-                                                 twins=twins, proxied=proxied, wide=wide_chains, log=say)
+                                                 twins=twins, proxied=proxied, wide=wide_chains, feel=physics_feel,
+                                                 log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
 

@@ -28,7 +28,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from . import scene as S
 
 __all__ = ["KINDS", "KIND_LABELS", "SHEET_KINDS", "Joint", "Chain", "classify", "ascii_name", "detect_chains", "joint_params",
-           "preset", "jiggle_params", "PRESETS", "JIGGLE_KINDS", "WIDE_KINDS"]
+           "preset", "lengthen_tips", "FEELS", "jiggle_params", "PRESETS", "JIGGLE_KINDS", "WIDE_KINDS"]
 
 KINDS = ("hair", "skirt", "coat", "sleeve", "ribbon", "tail", "accessory", "cloth", "breast")
 KIND_LABELS = {"hair": "Hair", "skirt": "Skirt", "coat": "Coat / cape", "sleeve": "Hanging sleeve",
@@ -301,6 +301,34 @@ def detect_chains(skel: S.Skeleton, mapped: Iterable[str], weights: Optional[Dic
     return chains, sorted(set(rigid))
 
 
+def lengthen_tips(chains: Iterable[Chain], middles: Dict[str, Sequence[float]], height: float) -> List[str]:
+    """Move the end joints that sit too close to their bone: on a short lever the smallest push swings it wildly.
+
+    ``middles``: {bone: middle of the mesh it carries}.  A strand's end goes to the far end of what the bone carries,
+    a jiggle's into the middle of it.  Returns the names of the bones whose end moved."""
+    out = []
+    for ch in chains:
+        for e in ch.joints:
+            if not e.end or e.parent < 0:
+                continue
+            bone = ch.joints[e.parent]
+            mid, length = middles.get(bone.source), _dist(e.pos, bone.pos)
+            if ch.kind in JIGGLE_KINDS:
+                if mid is not None and _dist(mid, bone.pos) > 1.5 * length:
+                    e.pos = tuple(mid)
+                    out.append(bone.source)
+                continue
+            d = [a - b for a, b in zip(e.pos, bone.pos)]
+            n = length or 1.0
+            want = 0.02 * height
+            if mid is not None:
+                want = max(want, min(2.0 * sum((a - b) * c / n for a, b, c in zip(mid, bone.pos, d)), 0.15 * height))
+            if length > 1e-6 and want > 1.25 * length:
+                e.pos = tuple(b + c / n * want for b, c in zip(bone.pos, d))
+                out.append(bone.source)
+    return out
+
+
 # --------------------------------------------------------------------------- solver settings
 # goal / goal_tip: pull towards the animated pose at the first simulated joint and at the tip (0 free, 1 rigid)
 # stray: how far a joint may drift, as a fraction of its distance from the chain root
@@ -350,9 +378,17 @@ WIDE_SIDES = 4
 WIDE_RADIUS = (0.35, 0.5, 3.0)                      # of the mean link length; limits in inches
 
 
-def preset(kind: str, collide: bool = False) -> Dict[str, float]:
-    """Solver settings of a chain kind (a copy)."""
+FEELS = ("softness", "bounce", "swing")              # 1 = as the preset has it
+
+
+def preset(kind: str, collide: bool = False, feel: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+    """Solver settings of a chain kind (a copy).  ``feel``: {one of ``FEELS``: multiplier}."""
     pr = dict(PRESETS.get(kind, PRESETS["cloth"]))
+    soft, bounce, swing = (max(0.1, float((feel or {}).get(f, 1.0))) for f in FEELS)
+    # the solver's pull is the goal cubed: this slows the spring down by ``soft``
+    pr["goal"], pr["goal_tip"] = (min(1.0, pr[g] * soft ** (-2.0 / 3.0)) for g in ("goal", "goal_tip"))
+    pr["damping"] = min(1.0, pr["damping"] / bounce)
+    pr["stray"] *= swing
     if collide and kind in COLLIDE_RADIUS:
         pr["radius"] = COLLIDE_RADIUS[kind]
         if kind == "skirt":
@@ -363,12 +399,12 @@ def preset(kind: str, collide: bool = False) -> Dict[str, float]:
 
 
 def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collide: bool = False,
-                 wide: bool = False) -> List[dict]:
+                 wide: bool = False, feel: Optional[Dict[str, float]] = None) -> List[dict]:
     """ModelDoc ``ClothChain`` joint settings for every joint of ``chain`` (joint positions in Source inches times
     ``unit``).  ``stiffness`` scales the pull towards the animated pose (>1 = stiffer).  ``collide``: skirts and
     coats collide with the cloth capsules (only sensible when the capsules fit the model).  ``wide``: give tails,
-    ribbons and accessories a width."""
-    pr = preset(chain.kind, collide)
+    ribbons and accessories a width.  ``feel``: see ``preset``."""
+    pr = preset(chain.kind, collide, feel)
     depth, dist = _depths(chain.joints)
     wide = wide and chain.kind in WIDE_KINDS
     links = [_dist(j.pos, chain.joints[j.parent].pos) / unit for j in chain.joints if j.parent >= 0]

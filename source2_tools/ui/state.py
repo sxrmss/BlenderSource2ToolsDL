@@ -121,3 +121,8 @@ def run(op, label, fn):
     if isinstance(out, str) and out:
         op.report({"INFO"}, out)
     return {"FINISHED"}
+
+def physics_feel(p):
+    """The physics sliders, as ``core.physics.preset`` takes them: ``{kind: {slider: value}}``."""
+    from ..core import physics as P
+    return {k: {f: getattr(p, "phys_%s_%s" % (f, k)) for f in P.FEELS} for k in P.KINDS}

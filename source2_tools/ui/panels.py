@@ -195,6 +195,11 @@ class SOURCE2_PT_physics(_Panel, bpy.types.Panel):
         row.prop(p, "smooth_cloth")
         row.operator("source2.physics_smooth", text="", icon="MOD_SMOOTH")
         col.prop(p, "phys_stiffness")
+        for kind in sorted({r[1] for r in rows}) if arm is not None else ():
+            col.label(text=physics.P.KIND_LABELS.get(kind, kind) + ":")
+            row = col.row(align=True)
+            for f in physics.P.FEELS:
+                row.prop(p, "phys_%s_%s" % (f, kind), slider=True)
         row = col.row(align=True)
         row.operator("source2.physics_preview", icon="PLAY")
         row.prop(p, "preview_speed")

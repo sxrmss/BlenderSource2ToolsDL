@@ -156,6 +156,15 @@ class S2SceneProps(bpy.types.PropertyGroup):
     mod_index: IntProperty(default=-1)
 
 
+_FEEL_TEXT = {"softness": ("Softness", "Higher: slow and soft. Lower: quick and stiff"),
+              "bounce": ("Bounce", "Higher: keeps swinging. Lower: settles at once"),
+              "swing": ("Swing", "How far it may move")}
+for _kind in _phys.KINDS:
+    for _feel in _phys.FEELS:
+        S2SceneProps.__annotations__["phys_%s_%s" % (_feel, _kind)] = FloatProperty(
+            name=_FEEL_TEXT[_feel][0], description=_FEEL_TEXT[_feel][1] + " (1 = default)", default=1.0, min=0.25, max=3.0)
+
+
 def _mat_get(key, default):
     def get(self):
         from ..bl import materials_export as me

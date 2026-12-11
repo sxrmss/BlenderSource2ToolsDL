@@ -118,3 +118,27 @@ def test_chains_are_no_ribbons_unless_asked(kind):
               for j, d in zip(joints, params)]
         got = M.compile_cloth([ch], None, [table])
         assert any(n["name"].startswith("$") for n in got["nodes"]) == (wide and kind == "tail")
+
+
+def test_the_sliders():
+    from source2_tools.core import physics as P
+    base = P.preset("hair")
+    assert P.preset("hair", feel={"softness": 1.0, "bounce": 1.0, "swing": 1.0}) == base
+    soft = P.preset("hair", feel={"softness": 2.0})
+    assert (soft["goal"] / base["goal"]) ** 1.5 == pytest.approx(0.5)            # half as fast a spring
+    assert P.preset("hair", feel={"bounce": 2.0})["damping"] == pytest.approx(base["damping"] / 2)
+    assert P.preset("hair", feel={"swing": 0.5})["stray"] == pytest.approx(base["stray"] / 2)
+    assert P.preset("hair", feel={"softness": 0.25})["goal"] == 1.0
+
+
+def test_short_ends_are_lengthened():
+    from source2_tools.core import physics as P
+
+    def strand(kind, end):
+        return P.Chain("a", kind, "head", [P.Joint("a", -1, False, (0, 0, 50)), P.Joint("b", 0, True, (0, 0, 40)),
+                                           P.Joint("", 1, True, end, end=True)])
+    hair, long_, jiggle = strand("hair", (0, 0, 39.5)), strand("hair", (0, 0, 33)), strand("breast", (0.5, 0, 40))
+    moved = P.lengthen_tips([hair, long_, jiggle], {"b": (6.0, 0.0, 37.0)}, 70.0)
+    assert moved == ["b", "b"]
+    assert hair.joints[2].pos == pytest.approx((0, 0, 34)) and long_.joints[2].pos == (0, 0, 33)
+    assert jiggle.joints[2].pos == (6.0, 0.0, 37.0)

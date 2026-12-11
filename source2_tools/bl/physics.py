@@ -82,6 +82,23 @@ def _bone_weights(meshes, arm):
     return out
 
 
+def _middles(meshes, arm):
+    """{bone: middle of the vertices it carries} in world Source inches."""
+    tot = {}
+    for m in meshes:
+        names = {g.index: g.name for g in m.vertex_groups if g.name in arm.data.bones}
+        for v in m.data.vertices:
+            p = convert.pos_to_source(m.matrix_world @ v.co)
+            for g in v.groups:
+                n = names.get(g.group)
+                if n is not None and g.weight > 0.0:
+                    t = tot.setdefault(n, [0.0, 0.0, 0.0, 0.0])
+                    for k in range(3):
+                        t[k] += p[k] * g.weight
+                    t[3] += g.weight
+    return {n: tuple(x / t[3] for x in t[:3]) for n, t in tot.items()}
+
+
 # --------------------------------------------------------------------------- detect
 def detect(custom_arm, fit_arm, bone_map, meshes=None, kinds=None):
     """Chains of the custom rig worth simulating (``core.physics.detect_chains``).  Joint ``source`` names are the
@@ -105,7 +122,10 @@ def detect(custom_arm, fit_arm, bone_map, meshes=None, kinds=None):
             if kind:
                 hints.setdefault(bone, set()).add(kind)
     mesh_kinds = {bone: next(iter(v)) for bone, v in hints.items() if len(v) == 1}
-    return P.detect_chains(skel, mapped, weights if meshes else None, kinds, mesh_kinds=mesh_kinds)
+    chains, rigid = P.detect_chains(skel, mapped, weights if meshes else None, kinds, mesh_kinds=mesh_kinds)
+    zs = [w[0][2] for w in skel.world_transforms()] or [0.0]
+    P.lengthen_tips(chains, _middles(meshes, custom_arm), max(zs) - min(zs))
+    return chains, rigid
 
 
 # --------------------------------------------------------------------------- add to the fit skeleton
@@ -553,7 +573,7 @@ def set_proxy(obj, on=True, donors=()):
     obj.hide_render = True
 
 
-def _paint_default(mesh, names, chain_of, stiffness, collide):
+def _paint_default(mesh, names, chain_of, stiffness, collide, feel=None):
     """Cloth maps for a hand-made proxy whose maps were not all painted: simulate what hangs on physics bones."""
     enable = mesh.vertex_floats.get("cloth_enable")
     if enable is None:
@@ -565,7 +585,7 @@ def _paint_default(mesh, names, chain_of, stiffness, collide):
                 k = chain_of[names[b]].kind
                 votes[k] = votes.get(k, 0.0) + w
     kind = max(votes, key=votes.get) if votes else "skirt"
-    maps = CP.cloth_maps(kind, stiffness.get(kind, 1.0), collide)
+    maps = CP.cloth_maps(kind, stiffness.get(kind, 1.0), collide, (feel or {}).get(kind))
     zs = [p[2] for p, e in zip(mesh.positions, enable) if e > 0.0] or [0.0]
     top, span = max(zs), max(max(zs) - min(zs), 1e-6)
     made = {k: [] for k in CP.FIXED}
@@ -578,7 +598,7 @@ def _paint_default(mesh, names, chain_of, stiffness, collide):
     mesh.vertex_floats = made
 
 
-def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide=False):
+def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide=False, feel=None):
     """``[(proxy mesh, names of the chains it replaces, back_solve)]`` for the exported ``scene``.  ``own``: the
     hand-made proxies (exported like the model's meshes); ``generate``: make one of every other skirt or coat."""
     chains = chains_of(fit_arm)
@@ -586,7 +606,7 @@ def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide
     chain_of = {j.name: c for c in chains for j in c.joints if not j.end}
     out, done = [], set()
     for mesh in own:
-        _paint_default(mesh, names, chain_of, stiffness or {}, collide)
+        _paint_default(mesh, names, chain_of, stiffness or {}, collide, feel)
         driven = {chain_of[names[b]].name for e, vw in zip(mesh.vertex_floats["cloth_enable"], mesh.weights)
                   for b, w in vw if e > 0.0 and w >= 0.05 and names[b] in chain_of}
         CP.finish(mesh)
@@ -596,18 +616,19 @@ def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide
         done |= driven
     if generate:
         rest = [c for c in chains if c.name not in done]
-        out += [(m, n, True) for m, n in CP.build(rest, scene.skeleton, stiffness, collide)]
+        out += [(m, n, True) for m, n in CP.build(rest, scene.skeleton, stiffness, collide, feel)]
     return out
 
 
 # --------------------------------------------------------------------------- vmdl
 def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
-               twins=None, proxied=(), wide=False):
+               twins=None, proxied=(), wide=False, feel=None):
     """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
     (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
     collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
     and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``proxied``: chains left out because a
-    cloth proxy drives their bones; ``wide``: give tails, ribbons and accessories a width.  Returns dict(chains, jiggle, capsules, bones)."""
+    cloth proxy drives their bones; ``wide``: give tails, ribbons and accessories a width; ``feel``: {kind: see
+    ``core.physics.preset``}.  Returns dict(chains, jiggle, capsules, bones)."""
     from ..core.pipeline import vmdl
     stiffness = stiffness or {}
     res = {"chains": 0, "jiggle": 0, "capsules": 0, "bones": 0}
@@ -624,7 +645,8 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
             vmdl.add_jiggle_bone(doc, ch.joints[0].name, P.jiggle_params(ln, k))
             res["jiggle"] += 1
             continue
-        vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide))
+        vmdl.add_cloth_chain(doc, ch.name, P.joint_params(ch, 1.0, k, collide=capsules, wide=wide,
+                                                             feel=(feel or {}).get(ch.kind)))
         res["chains"] += 1
     if capsules and chains and meshes:
         by_source = {t.source: t for t in (twins or [])}

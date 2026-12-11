@@ -26,10 +26,10 @@ LAYERS = tuple("cloth_collision_layer_%d" % k for k in range(4))     # a vertex 
 OWN_SHARE = 0.65            # of a row: the bone there, which the solver then keeps on it; the rest is the bone above's
 
 
-def cloth_maps(kind: str, stiffness: float = 1.0, collide: bool = False):
+def cloth_maps(kind: str, stiffness: float = 1.0, collide: bool = False, feel=None):
     """``f(t, distance) -> {map: value}`` for a simulated vertex: ``t`` = 0 at the top of the sheet, 1 at the hem;
     ``distance`` from the top in inches."""
-    pr = P.preset(kind, collide)
+    pr = P.preset(kind, collide, feel)
 
     def at(t, distance):
         goal = (pr["goal"] + (pr["goal_tip"] - pr["goal"]) * t) * stiffness
@@ -152,12 +152,12 @@ def _mix(a, b):
 
 
 def build(chains: Sequence[P.Chain], skel: S.Skeleton, stiffness=None,
-          collide: bool = False) -> List[Tuple[S.Mesh, List[str]]]:
+          collide: bool = False, feel=None) -> List[Tuple[S.Mesh, List[str]]]:
     """``[(proxy mesh, names of the chains it replaces)]``.  ``skel``: the exported skeleton, holding the chains'
-    bones under their names.  ``stiffness``: {kind: multiplier}."""
+    bones under their names.  ``stiffness``: {kind: multiplier}; ``feel``: {kind: see ``core.physics.preset``}."""
     out = []
     for kind, cols, links in sheets(chains, skel):
-        maps = cloth_maps(kind, (stiffness or {}).get(kind, 1.0), collide)
+        maps = cloth_maps(kind, (stiffness or {}).get(kind, 1.0), collide, (feel or {}).get(kind))
         mesh = S.Mesh("%s_proxy_%d" % (kind, len(out)))
         mesh.vertex_floats = {k: [] for k in FIXED}
 
