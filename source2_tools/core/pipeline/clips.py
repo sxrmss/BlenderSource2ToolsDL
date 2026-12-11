@@ -13,7 +13,7 @@ import re
 import shutil
 from typing import Callable, Dict, List, Optional, Tuple
 
-from .. import scene as S
+from .. import checks, scene as S
 from ..formats import dmx, dmx_anim, kv3, vpk
 from . import paths
 from ._run import ToolError, run_tool
@@ -341,9 +341,11 @@ def write(src: ClipSource, poses: PoseTrack, out_dir: str, known_events: Optiona
 
 # --------------------------------------------------------------------------- compile
 def compile_clips(deadlock_root: str, cs2_root: str, clips: Dict[str, PoseTrack], work_dir: str,
-                  s2v: Optional[str] = None, log: Optional[Callable] = None, own_length=()) -> Dict[str, str]:
+                  s2v: Optional[str] = None, log: Optional[Callable] = None, own_length=(),
+                  problems: Optional[List[str]] = None) -> Dict[str, str]:
     """Build the clips ``{game path without extension: poses}``; returns ``{game path of the .vnmclip_c: file}``.
-    ``work_dir`` keeps the sources; ``own_length``: the paths of the clips that take the length of their poses."""
+    ``work_dir`` keeps the sources; ``own_length``: the paths of the clips that take the length of their poses.
+    ``problems`` collects what looks wrong with the new clips (``core.checks``)."""
     root = toolchain(cs2_root)
     events = _known_events(cs2_root)
     content = os.path.join(root, "content", "csgo_addons", ADDON)
@@ -364,6 +366,9 @@ def compile_clips(deadlock_root: str, cs2_root: str, clips: Dict[str, PoseTrack]
         if dropped and log:
             log("animation %s: CS2's compiler can't build its %s events (footsteps and the like stay silent)" % (
                 path.rsplit("/", 1)[-1], ", ".join(dropped)))
+        if problems is not None:
+            made = dmx_anim.load_animations(os.path.join(content, *src.doc.root["m_sourceFilename"].split("/")))[0]
+            problems += checks.check_clip(path.rsplit("/", 1)[-1], made, src.animation())
         clip = os.path.join(content, *(path + ".vnmclip").split("/"))
         _code, text = run_tool([rc, "-nop4", "-fshallow", "-i", clip], cwd=os.path.dirname(rc), timeout=600, check=False)
         made = os.path.join(game, *(path + ".vnmclip_c").split("/"))

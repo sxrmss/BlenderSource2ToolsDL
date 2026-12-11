@@ -690,7 +690,24 @@ def validate_swap(swap_col, max_influences=4):
 
 
 # --------------------------------------------------------------------------- build
-def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress=None):
+def _check_model(scene, twins, hero_col, info, st, log):
+    """``core.checks`` of the mesh about to be compiled, tried on the hero's idle animation."""
+    from ..core import checks
+    from ..core.pipeline import anim_export
+    if hero_col is None:
+        return []
+    idle = None
+    try:
+        ws, dl = info["workspace"], st.deadlock_root()
+        name = checks.pick_idle(c.name for c in anim_export.list_clips(info["codename"], ws, dl))
+        if name:
+            idle = anim_export.load_clip(info["codename"], name, ws, dl, st.source2viewer())
+    except Exception as e:  # noqa: BLE001
+        log("no idle animation to try the model on (%s)" % str(e).splitlines()[0])
+    return checks.check_model(scene, hero_skeleton(hero_col), twins, idle)
+
+
+def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress=None, problems=None):
     """Compile the animations made to replace the hero's (``anim.replacements``): ``{game path: file}``."""
     from ..core.pipeline import clips
     from . import anim
@@ -712,7 +729,7 @@ def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress
         return {}
     _step(progress, 0.88, "Compiling animations")
     return clips.compile_clips(deadlock_root, cs2_root, tracks, os.path.join(mod_dir, "clips_src"),
-                               st.source2viewer(), log, own_length)
+                               st.source2viewer(), log, own_length, problems)
 
 
 class BuildResult(object):
@@ -729,6 +746,7 @@ class BuildResult(object):
         self.failed = 0
         self.errors = []
         self.warnings = []
+        self.checks = []             # what looks wrong with the mod, for the user
         self.log = []
         self.replaced = []
         self.physics = {}
@@ -881,6 +899,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                 if not back_solve and not any("cloth_enable" in m.vertex_floats for m in scene.meshes):
                     say("WARNING: the cloth proxy %s moves nothing: weight it to physics bones, or paint "
                         "cloth_enable on the model too" % mesh.name)
+        res.checks += _check_model(scene, twins, find_group("hero", code), info, st, say)
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)
         dmx_model.save_scene(scene, dmx_path)
@@ -951,12 +970,15 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                                 "Check the weights of your cloth sheet." % ", ".join(stolen[:6]))
         frozen = compiled.frozen_bones(driven or (), scene.skeleton, [t.name for t in twins])
         if frozen:
+            res.checks.append("Some parts hang from the hero's own cloth and will be stuck: " + ", ".join(frozen[:6]))
             say("WARNING: these parts hang from the hero's own cloth and won't follow the animation: "
                 + ", ".join(frozen[:6]))
 
         _step(progress, 0.85, "Packing VPK")
         ship = package.build_ship_list(cres.game_dir, cres.vmdl_c, cres.custom_outputs, dl)
-        ship.update(_build_clips(code, info, dl, cs2, mod_dir, st, say, progress))
+        ship.update(_build_clips(code, info, dl, cs2, mod_dir, st, say, progress, res.checks))
+        for c in res.checks:
+            say("CHECK: " + c)
         mod_id = "%s_%s" % (code, slug)
         addons = paths.deadlock_addons_dir(dl)
         pak_name = package.find_installed(dl, mod_id) or package.pick_pak_name(

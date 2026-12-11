@@ -274,8 +274,11 @@ class SOURCE2_OT_build(bpy.types.Operator):
             if not res.ok:
                 raise RuntimeError(res.errors[0] if res.errors else "build failed")
             bpy.ops.source2.refresh_mods()
+            for c in res.checks:
+                self.report({"WARNING"}, c)
             msg = ("Built and installed: %s" % res.installed) if res.installed else ("Built: %s" % res.vpk)
-            return msg + (", files saved to %s" % res.exported if res.exported else "")
+            return msg + (", files saved to %s" % res.exported if res.exported else "") + (
+                ". %d thing(s) to look at before you play" % len(res.checks) if res.checks else "")
         return state.run(self, "Build", go)
 
 
