@@ -5,6 +5,7 @@ import bpy
 
 from ..bl import anim, groups
 from ..core.pipeline.anim_export import ToolError, UnplayableClip
+from ..core.pipeline.clips import ClipError
 from . import state
 
 
@@ -98,4 +99,43 @@ class SOURCE2_OT_bind_pose(bpy.types.Operator):
         return state.run(self, "Bind pose", go)
 
 
-CLASSES = (SOURCE2_OT_refresh_clips, SOURCE2_OT_play_clip, SOURCE2_OT_bind_pose)
+class SOURCE2_OT_replace_clip(bpy.types.Operator):
+    """Put the skeleton's current animation in the mod in place of the animation picked in the list. Load the
+    game's own first, change it, then click this. Click again to leave the game's animation alone"""
+    bl_idname = "source2.replace_clip"
+    bl_label = "Replace in game"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        p = context.scene.source2
+
+        def go():
+            arm = target_armature()
+            ad = arm.animation_data
+            act = ad.action if ad is not None else None
+            if act is None:
+                raise state.UserError("Load the animation and change it first.")
+            if act.get(anim.PROP_REPLACES):
+                name = act[anim.PROP_REPLACES]
+                anim.set_replacement(arm, None)
+                return "%s stays the game's own" % name
+            if not (0 <= p.clip_index < len(p.clips)):
+                raise state.UserError("Pick the animation to replace in the list.")
+            name = p.clips[p.clip_index].clip
+            if name.startswith("dmx/"):
+                raise state.UserError("%s is not a gameplay animation: it can't be replaced." % name[4:])
+            try:
+                played = anim.check_replaceable(arm, name)
+            except ClipError as e:
+                raise state.UserError(str(e).splitlines()[0])
+            anim.set_replacement(arm, name)
+            msg = "Build will replace %s" % name
+            if act.get(anim.PROP_MODE) == "rotation":
+                msg += " (rotations only: use Game-accurate to move the body too)"
+            if not played:
+                msg += ". No animation graph of the game plays it: you may not see it in a match"
+            return msg
+        return state.run(self, "Replace animation", go)
+
+
+CLASSES = (SOURCE2_OT_replace_clip, SOURCE2_OT_refresh_clips, SOURCE2_OT_play_clip, SOURCE2_OT_bind_pose)

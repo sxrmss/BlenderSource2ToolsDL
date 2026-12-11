@@ -3,8 +3,9 @@
 What ships (ONLY):
   * the hero ``*.vmdl_c``
   * custom materials we compiled: ``*.vmat_c`` + their ``*.vtex_c``
+  * the animation clips the mod replaces: ``*.vnmclip_c`` (``pipeline.clips``)
 What never ships: stub copies of original ``vmat_c`` (they are already in pak01), ``vnmskel_c`` /
-``vnmclip_c`` / ``vnmgraph_c`` / ``vdata_c`` / ``vsnap_c`` and any other by-product of the CS2 compile.
+``vnmgraph_c`` / ``vdata_c`` / ``vsnap_c`` and any other by-product of the CS2 compile.
 
 Deadlock Mod Manager tracks its own files in ``addons/.dmm.json``; this module never touches that file
 or any other mod's VPK (``uninstall`` only removes the exact file name it is given, and refuses names
@@ -22,8 +23,8 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from ..formats import vpk
 from . import paths
 
-SHIP_EXTENSIONS = (".vmdl_c", ".vmat_c", ".vtex_c")
-NEVER_SHIP_EXTENSIONS = (".vnmskel_c", ".vnmclip_c", ".vnmgraph_c", ".vdata_c", ".vsnap_c", ".vanmgrph_c")
+SHIP_EXTENSIONS = (".vmdl_c", ".vmat_c", ".vtex_c", ".vnmclip_c")
+NEVER_SHIP_EXTENSIONS = (".vnmskel_c", ".vnmgraph_c", ".vdata_c", ".vsnap_c", ".vanmgrph_c")
 _PAK_RE = re.compile(r"(?:^|[_\-])pak(\d+)_dir\.vpk$", re.I)
 _PLAIN_PAK_RE = re.compile(r"^pak\d{2}_dir\.vpk$", re.I)
 

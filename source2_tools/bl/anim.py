@@ -33,6 +33,8 @@ from . import convert, groups, physics, rig
 from ..core.physics import HAIR_SWING_RADIANS
 
 PROP_ANIM = "s2_anim_name"       # on the armature object: name of the baked clip
+PROP_REPLACES = "s2_replaces"    # on an action: name of the hero's clip it replaces in game
+PROP_MODE = "s2_anim_mode"       # on actions made here: the mode they were baked in
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
 MODES = ("game", "rotation", "rotation_only")
 _EPS_T = 1e-7      # metres
@@ -107,7 +109,7 @@ def _remove_our_action(arm_obj):
         return
     act = ad.action
     ad.action = None
-    if act.get(PROP_ACTION) and act.users == 0:
+    if act.get(PROP_ACTION) and not act.get(PROP_REPLACES) and act.users == 0:
         bpy.data.actions.remove(act)
 
 
@@ -406,6 +408,7 @@ def apply_animation(anim, arm_obj, mode="game", strip_root_motion=False, start_f
         stats["bones"] += 1
         stats["animated"] += 1 if animated else 0
     stats["joints"] = stats["bones"]
+    act[PROP_MODE] = "rotation" if rot_only else "game"
     arm_obj[PROP_ANIM] = anim.name or ""
     try:
         act.frame_range = (times[0], times[-1] if nframes > 1 else times[0] + 1)
@@ -525,3 +528,104 @@ def load_and_apply(arm_obj, clip_name, mode="game", strip_root_motion=False, cod
         raise ValueError("No hero codename for %s: import the hero first or type its codename." % arm_obj.name)
     a = load_clip(code, clip_name, workspace or workspace_of(arm_obj), deadlock_root, s2v, progress)
     return a, apply_animation(a, arm_obj, mode=mode, strip_root_motion=strip_root_motion, progress=progress)
+
+
+# --------------------------------------------------------------------------- replacing the hero's clips
+def set_replacement(arm_obj, clip_name):
+    """Make the armature's current action the new version of the hero's clip ``clip_name`` (None: no longer)."""
+    act = arm_obj.animation_data.action if arm_obj.animation_data else None
+    if act is None:
+        raise ValueError("%s has no animation to use: load a clip and change it first." % arm_obj.name)
+    if clip_name is None:
+        if PROP_REPLACES in act:
+            del act[PROP_REPLACES]
+        return act
+    for a in replacements().values():
+        if a[0].get(PROP_REPLACES) == clip_name:
+            del a[0][PROP_REPLACES]
+    _key_everything(arm_obj, act)
+    act[PROP_REPLACES] = clip_name
+    act["s2_replaces_on"] = arm_obj.name
+    act.use_fake_user = True
+    return act
+
+
+def _key_everything(arm_obj, act):
+    """Key the channels ``act`` leaves to the pose, so it plays the same whatever was on the skeleton before."""
+    keyed = {(fc.data_path, fc.array_index) for layer in act.layers for strip in layer.strips
+             for bag in strip.channelbags for fc in bag.fcurves}
+    start = int(round(act.frame_range[0]))
+    scene = bpy.context.scene
+    current = scene.frame_current
+    scene.frame_set(start)
+    rotation = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}
+    for pb in arm_obj.pose.bones:
+        for path in ("location", rotation.get(pb.rotation_mode, "rotation_euler")):
+            full = 'pose.bones["%s"].%s' % (bpy.utils.escape_identifier(pb.name), path)
+            for k in range(len(getattr(pb, path))):
+                if (full, k) not in keyed:
+                    pb.keyframe_insert(path, index=k, frame=start)
+    scene.frame_set(current)
+
+
+def check_replaceable(arm_obj, clip_name):
+    """Raise ``core.pipeline.clips.ClipError`` when the hero's clip can't be rebuilt.  Returns whether one of the
+    game's animation graphs plays it."""
+    import tempfile
+    from ..core.pipeline import anim_export, clips
+    st = settings()
+    ws = workspace_of(arm_obj, st)
+    folder = anim_export.model_path(codename_of(arm_obj), ws, st.deadlock_root()).rsplit("/", 1)[0]
+    with tempfile.TemporaryDirectory(prefix="s2clip_") as tmp:
+        path = "%s/clips/%s" % (folder, clip_name)
+        clips.check(clips.extract(st.deadlock_root(), path, tmp, st.source2viewer()))
+    return clips.is_played(st.deadlock_root(), path)
+
+
+def replacements():
+    """``{clip name: (action, armature object)}`` of the actions made to replace a clip."""
+    out = {}
+    for act in bpy.data.actions:
+        name = act.get(PROP_REPLACES)
+        arm = bpy.data.objects.get(act.get("s2_replaces_on") or "")
+        if name and arm is not None and arm.type == "ARMATURE":
+            out[name] = (act, arm)
+    return out
+
+
+def sample_action(act, arm_obj, full=None):
+    """``{Source bone name: [(position or None, rotation)] per frame}``: the poses of ``act``, local to each bone's
+    parent.  ``full``: include positions (default: only where the armature is at the hero's bone lengths, i.e. the
+    hero's own or a clip baked "game-accurate"; elsewhere the clip's original positions have to be kept)."""
+    if full is None:
+        full = groups.kind_of(groups.group_of(arm_obj)) == "hero" or act.get(PROP_MODE) == "game"
+    scene = bpy.context.scene
+    ad = arm_obj.animation_data or arm_obj.animation_data_create()
+    saved = (ad.action, scene.frame_current, {pb.name: pb.matrix_basis.copy() for pb in arm_obj.pose.bones})
+    first, last = (int(round(x)) for x in act.frame_range)
+    bones = rig.parent_first([b for b in arm_obj.data.bones if not physics.is_extra(b)])
+    offset = {b.name: rig.offset_of(b).inverted() for b in bones}
+    out = {rig.s2_name(b): [] for b in bones}
+    try:
+        for pb in arm_obj.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        ad.action = act
+        if getattr(ad, "action_slot", None) is None and len(getattr(act, "slots", ())):
+            ad.action_slot = act.slots[0]
+        for f in range(first, max(last, first) + 1):
+            scene.frame_set(f)
+            frames = {b.name: arm_obj.pose.bones[b.name].matrix @ offset[b.name] for b in bones}
+            for b in bones:
+                m = frames[b.name]
+                if b.parent is not None and b.parent.name in frames:
+                    m = frames[b.parent.name].inverted() @ m
+                pos, rot = convert.matrix_to_source(m)
+                out[rig.s2_name(b)].append((tuple(pos) if full else None, tuple(rot)))
+    finally:
+        ad.action = saved[0]
+        scene.frame_set(saved[1])
+        if saved[0] is None:
+            for name, m in saved[2].items():
+                arm_obj.pose.bones[name].matrix_basis = m
+        _update()
+    return out

@@ -690,6 +690,25 @@ def validate_swap(swap_col, max_influences=4):
 
 
 # --------------------------------------------------------------------------- build
+def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress=None):
+    """Compile the animations made to replace the hero's (``anim.replacements``): ``{game path: file}``."""
+    from ..core.pipeline import clips
+    from . import anim
+    tracks = {}
+    folder = os.path.dirname(info["vmdl_rel"]) + "/clips/"
+    for name, (act, arm) in anim.replacements().items():
+        owner = anim.codename_of(arm)
+        if owner and short_code(owner) != short_code(code):
+            continue
+        tracks[folder + name] = anim.sample_action(act, arm)
+        log("animation %s: %s" % (name, act.name))
+    if not tracks:
+        return {}
+    _step(progress, 0.88, "Compiling animations")
+    return clips.compile_clips(deadlock_root, cs2_root, tracks, os.path.join(mod_dir, "clips_src"),
+                               st.source2viewer(), log)
+
+
 class BuildResult(object):
     def __init__(self):
         self.ok = False
@@ -929,6 +948,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
 
         _step(progress, 0.85, "Packing VPK")
         ship = package.build_ship_list(cres.game_dir, cres.vmdl_c, cres.custom_outputs, dl)
+        ship.update(_build_clips(code, info, dl, cs2, mod_dir, st, say, progress))
         mod_id = "%s_%s" % (code, slug)
         addons = paths.deadlock_addons_dir(dl)
         pak_name = package.find_installed(dl, mod_id) or package.pick_pak_name(

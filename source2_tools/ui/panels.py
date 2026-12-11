@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import bpy
 
-from ..bl import groups, physics
+from ..bl import anim, groups, physics
 from ..core import __version__
 from . import state, update
 
@@ -247,6 +247,9 @@ class SOURCE2_PT_anim(_Panel, bpy.types.Panel):
         row.scale_y = 1.3
         row.operator("source2.play_clip", icon="PLAY")
         row.operator("source2.bind_pose", text="POSE", icon="ARMATURE_DATA")
+        col.operator("source2.replace_clip", icon="ACTION")
+        for name in sorted(anim.replacements()):
+            col.label(text="Replaces %s" % name, icon="CHECKMARK")
 
 
 class SOURCE2_PT_check(_Panel, bpy.types.Panel):

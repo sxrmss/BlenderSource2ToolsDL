@@ -172,6 +172,14 @@ other clips. A clip that still won't play leaves the list when you try it.
 Tagged hair chains swing during Blender clip playback using a damped spring. Other cloth and collisions
 use Deadlock's runtime solver and must be checked in game.
 
+**Change an animation.** Load one in *Game-accurate* mode, change the poses, pick it in the list and click **Replace in
+game**: Build puts your version in the mod. It keeps the game's length and timing (a longer or shorter animation is
+stretched to fit). Feet and hands stay where you put them. Footstep sounds go silent in a replaced animation, and
+animations layered on top of others (flinches, aiming) can't be replaced.
+
+> Heroes often have several versions of a move: `weapon_run_n` is the run while fighting, `out_of_combat_run_n` the one
+> you see the rest of the time. Change both.
+
 When you're done, click **POSE** to snap back to the starting pose.
 
 ### 6. Check & UVs
