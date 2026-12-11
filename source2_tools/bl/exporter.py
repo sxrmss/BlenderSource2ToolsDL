@@ -92,7 +92,7 @@ def export_mesh(obj, scene, bone_index, arm_obj, opts, warnings):
     for layer, lst in zip(uv_layers[1:], extra):
         mesh.extra_uvs[layer.name] = lst
     for g in obj.vertex_groups:
-        if g.name.startswith("cloth_"):
+        if g.name.startswith("cloth_") and g.name not in bone_index:
             mesh.vertex_floats[g.name] = [next((x.weight for x in v.groups if x.group == g.index), 0.0)
                                           for v in me.vertices]
     if bone_index:

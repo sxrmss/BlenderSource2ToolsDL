@@ -119,3 +119,12 @@ class ClothProxyTests(unittest.TestCase):
         again = hw.swap(self.custom, self.hero, bone_map=BODY, scale_model=False)
         self.assertIn(o, again["meshes"])
         self.assertIs(groups.mesh_armature(o), again["fit"])
+
+    def test_bones_called_cloth_are_not_cloth_maps(self):
+        made = physics.add_chain(self.fit, "pelvis", 2, "cloth", meshes=self.res["meshes"])
+        self.assertTrue(made[0].startswith("cloth_"))
+        for name in (made[0], "cloth_enable"):
+            o = self.res["meshes"][0]
+            (o.vertex_groups.get(name) or o.vertex_groups.new(name=name)).add([0], 1.0, "REPLACE")
+        scene = exporter.export_scene(self.res["meshes"])
+        self.assertEqual({n for m in scene.meshes for n in m.vertex_floats}, {"cloth_enable"})
