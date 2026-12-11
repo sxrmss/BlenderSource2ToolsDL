@@ -50,6 +50,17 @@ def test_resample_keeps_the_ends():
     assert clips._resample([(None, ID)] * 3, 5) == [(None, ID)] * 5
 
 
+def test_poses_fit_the_clips_root():
+    side = (0.5, 0.5, 0.5, 0.5)                                      # how the root of a clip's DMX lies
+    yaw = (0.0, 0.0, math.sin(0.4), math.cos(0.4))
+    assert clips.root_turn(ID, ID) is None
+    assert clips.root_turn(side, side) is None
+    assert clips.root_turn(side, S.quat_mul(yaw, side)) is None      # turned by the animation
+    for standing in (ID, yaw):
+        turn = clips.root_turn(side, standing)
+        assert S.quat_rotate(side, S.quat_rotate(turn, (1.0, 2.0, 64.0))) == pytest.approx((1.0, 2.0, 64.0))
+
+
 def test_clips_ship_but_skeletons_do_not(tmp_path):
     f = tmp_path / "a"
     f.write_bytes(b"x")
@@ -109,3 +120,30 @@ def test_menu_clip_with_its_own_length(tmp_path):
     run_tool([S2V, "-i", out[path + ".vnmclip_c"], "-d", "-o", str(tmp_path / "back" / "clips")])
     back = next(os.path.join(d, f) for d, _s, fs in os.walk(tmp_path / "back") for f in fs if f.endswith(".dmx"))
     assert len(dmx_anim.load_animations(back)[0].frames) == 60
+
+
+@needs_tools
+@pytest.mark.parametrize("name", ["ui_shop", "out_of_combat_run_n"])
+def test_a_loaded_clip_written_back_stands_where_it_did(tmp_path, name):
+    from source2_tools.core.pipeline import anim_export
+    path = "models/heroes_wip/nurse/clips/" + name
+    src = clips.extract(DEADLOCK, path, str(tmp_path / "src"), S2V)
+    for which in (name, "dmx/" + name):
+        ws = str(tmp_path / "ws")
+        try:
+            got = anim_export.load_clip("nurse", which, ws, DEADLOCK, S2V)
+        except Exception:                                            # the DMX ones need a decompiled hero
+            if which == name:
+                raise
+            continue
+        poses = {b: [f.transforms[i] for f in got.frames] for i, b in enumerate(got.bones)
+                 if all(i in f.transforms for f in got.frames)}
+        out = tmp_path / which.replace("/", "_")
+        clips.write(src, poses, str(out))
+        new = dmx_anim.load_animations(os.path.join(str(out), *src.doc.root["m_sourceFilename"].split("/")))[0]
+        old, k = src.animation(), [b.lower() for b in new.bones].index("pelvis")
+        for fo, fn in zip(old.frames, new.frames):
+            a, b = clips._worlds(old, fo)[k][0], clips._worlds(new, fn)[k][0]
+            assert abs(a[2] - b[2]) < 0.5, which                      # upright, at the same height
+            if which == name:
+                assert math.dist(a, b) < 0.5

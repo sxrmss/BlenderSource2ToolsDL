@@ -245,6 +245,22 @@ def _stretch(anim, n):
 ROOTS = ("root_motion",)              # moved by the game: always the original's
 
 
+def _lean(q) -> float:
+    """How upright the rotation ``q`` keeps things: 1 = it only turns about the vertical."""
+    return S.quat_rotate(q, (0.0, 0.0, 1.0))[2]
+
+
+def root_turn(root, pose_root) -> Optional[tuple]:
+    """The rotation that brings poses local to the root bone into the clip's own root, or None when they fit.
+
+    The root of a clip's DMX lies on its side (its Y is up), the one of a loaded clip stands (Z up); whatever else
+    the posed root does is motion, which stays the game's."""
+    inv = S.quat_conj(root)
+    if _lean(S.quat_mul(pose_root, inv)) >= _lean(pose_root):
+        return None
+    return inv
+
+
 def write(src: ClipSource, poses: PoseTrack, out_dir: str, known_events: Optional[set] = None,
           own_length: bool = False) -> List[str]:
     """Write the clip with new ``poses`` (local to each bone's parent; a position of None keeps the original's)
@@ -260,12 +276,19 @@ def write(src: ClipSource, poses: PoseTrack, out_dir: str, known_events: Optiona
         old.frames = _stretch(old, n)
     new = copy.deepcopy(old)
     index = {b.lower(): i for i, b in enumerate(old.bones)}
+    roots = {index[r] for r in ROOTS if r in index}
+    posed = next((t[0][1] for b, t in poses.items() if b.lower() in ROOTS and t), None)
     for bone, track in poses.items():
         i = index.get(bone.lower())
         if i is None or bone.lower() in ROOTS or not track:
             continue
         for frame, (pos, rot) in zip(new.frames, _resample(track, n)):
             if i in frame.transforms:
+                if posed is not None and old.parents[i] in roots and old.parents[i] in frame.transforms:
+                    turn = root_turn(frame.transforms[old.parents[i]][1], posed)
+                    if turn is not None:
+                        pos = S.quat_rotate(turn, pos) if pos is not None else None
+                        rot = S.quat_mul(turn, tuple(rot))
                 frame.transforms[i] = (tuple(pos) if pos is not None else frame.transforms[i][0],
                                        S.quat_normalize(tuple(rot)))
     follow_targets(old, new)
