@@ -576,6 +576,8 @@ def check_replaceable(arm_obj, clip_name):
     game's animation graphs plays it."""
     import tempfile
     from ..core.pipeline import anim_export, clips
+    if clip_name.startswith("dmx/"):
+        raise clips.ClipError("%s is not a gameplay animation: it can't be replaced." % clip_name[4:])
     st = settings()
     ws = workspace_of(arm_obj, st)
     folder = anim_export.model_path(codename_of(arm_obj), ws, st.deadlock_root()).rsplit("/", 1)[0]

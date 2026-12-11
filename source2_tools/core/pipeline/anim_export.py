@@ -184,10 +184,8 @@ def _all_clips(code, workspace_root, deadlock_root=None, refresh=False) -> List[
 
 
 def _find_clip(codename, name, workspace_root, deadlock_root=None):
-    for c in list_clips(codename, workspace_root, deadlock_root):
-        if c.name == name or c.export_name == name:
-            return c
-    return None
+    clips = list_clips(codename, workspace_root, deadlock_root)
+    return next((c for c in clips if c.name == name), None) or next((c for c in clips if c.export_name == name), None)
 
 
 def export_clips(codename, names: Iterable[str], workspace_root, deadlock_root=None, s2v=None,

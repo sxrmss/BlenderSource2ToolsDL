@@ -123,8 +123,6 @@ class SOURCE2_OT_replace_clip(bpy.types.Operator):
             if not (0 <= p.clip_index < len(p.clips)):
                 raise state.UserError("Pick the animation to replace in the list.")
             name = p.clips[p.clip_index].clip
-            if name.startswith("dmx/"):
-                raise state.UserError("%s is not a gameplay animation: it can't be replaced." % name[4:])
             try:
                 played = anim.check_replaceable(arm, name)
             except ClipError as e:

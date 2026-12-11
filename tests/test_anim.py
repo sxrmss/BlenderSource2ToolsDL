@@ -202,6 +202,18 @@ def test_list_clips_cache_roundtrip(tmp_path):
         os.path.join("necro", "anims", "composed", "dmx_idle.glb"))
 
 
+def test_clip_with_the_same_name_twice(tmp_path):
+    ws = str(tmp_path)
+    d = anim_export.anims_dir("necro", ws)
+    os.makedirs(d)
+    rows = [{"name": "dmx/" + n, "kind": "dmx", "export_name": n, "gltf_name": n} for n in ("idle", "ui_shop")]
+    rows.append({"name": "ui_shop", "kind": "nm", "export_name": "ui_shop", "gltf_name": "models/x/clips/ui_shop"})
+    with open(os.path.join(d, "clips.json"), "w") as f:
+        json.dump(rows, f)
+    found = [anim_export._find_clip("necro", n, ws).name for n in ("ui_shop", "dmx/ui_shop", "idle")]
+    assert found == ["ui_shop", "dmx/ui_shop", "dmx/idle"]
+
+
 def test_versioned_hero_folder(tmp_path):
     base = tmp_path / "archer/decompiled/models/staging/archer_v3"
     base.mkdir(parents=True)
