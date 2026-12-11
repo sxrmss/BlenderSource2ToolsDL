@@ -41,6 +41,7 @@ def test_joints_driven_by_proxies_and_nodes(tmp_path):
     assert vmdl.cloth_joint_names(_doc(), str(tmp_path)) == {"coat", "tag"}      # the fixed vertex's bone isn't driven
     assert vmdl.cloth_joint_names(_doc(back_solve_joints=False), str(tmp_path)) == {"tag"}
     assert vmdl.cloth_joint_names(_doc()) == {"tag"}
+    assert vmdl.cloth_joint_names(_doc(), str(tmp_path), ["proxy"]) == {"tag"}
 
 
 def test_unused_hero_proxy_is_removed(tmp_path):
@@ -207,3 +208,10 @@ def test_parts_below_the_cloth_are_found():
     sk = S.Skeleton([S.Bone("root", -1), S.Bone("Cape", 0), S.Bone("pin", 1), S.Bone("gem_fit", 2), S.Bone("arm_fit", 0)])
     assert compiled.frozen_bones({"cape"}, sk, ["gem_fit", "arm_fit"]) == ["gem_fit"]
     assert compiled.frozen_bones(set(), sk, ["gem_fit", "arm_fit"]) == []
+
+
+def test_body_taken_by_our_own_sheet_is_found(tmp_path):
+    from source2_tools.core.pipeline import compiled
+    _save(tmp_path / "proxy.dmx", ENABLE, [(1, 1), (0, 1), (1, 1)])               # simulated, but follows the pelvis
+    allowed = {"coat"} | vmdl.cloth_joint_names(_doc(), str(tmp_path), ["proxy"])
+    assert compiled.stolen_bones({"coat", "pelvis", "tag"}, allowed) == ["pelvis"]

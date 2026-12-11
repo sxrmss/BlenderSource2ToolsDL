@@ -938,7 +938,9 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             return res
 
         driven = compiled.cloth_driven_bones(cres.vmdl_c, st.source2viewer())
-        allowed = {rig.s2_name(b) for a in arms for b in physics.extra_bones(a)} | vmdl.cloth_joint_names(doc, mod_dir)
+        # our own sheets don't count: what they move by mistake is what this looks for
+        allowed = {rig.s2_name(b) for a in arms for b in physics.extra_bones(a)}
+        allowed |= vmdl.cloth_joint_names(doc, mod_dir, [p[0] for p in proxies])
         stolen = compiled.stolen_bones(driven or (), allowed)
         if stolen:
             raise WorkflowError("The cloth would take over the body (%s): the model would be stuck in its bind pose. "

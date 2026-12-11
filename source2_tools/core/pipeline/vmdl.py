@@ -230,10 +230,11 @@ def list_cloth_chains(doc: Document) -> List[str]:
     return [n.get("name", "") for n in kv3.walk(doc) if n.get("_class") == "ClothChain"]
 
 
-def cloth_joint_names(doc: Document, content_dir: str = ""):
+def cloth_joint_names(doc: Document, content_dir: str = "", skip: Iterable[str] = ()):
     """Joints whose motion the native cloth solver can drive. A fixed collision anchor
     still takes its pose from animation and can use the model's fitted proportions.
-    ``content_dir``: where the document's files are, to also read what its cloth proxies drive."""
+    ``content_dir``: where the document's files are, to also read what its cloth proxies drive;
+    ``skip``: names of proxies to leave out."""
     names = {j["joint_name"] for n in kv3.walk(doc) if n.get("_class") == "ClothChain"
              for j in n.get("chain", {}).get("joints", []) if j.get("joint_name")
              and (j.get("simulate", True) or j.get("allow_rotation", False))}
@@ -243,7 +244,7 @@ def cloth_joint_names(doc: Document, content_dir: str = ""):
             names.add(n.get("cloth_node_root_bone"))
         elif cls == "JiggleBone":
             names.add(n.get("jiggle_root_bone"))
-        elif cls == "ClothProxyMeshFile" and content_dir:
+        elif cls == "ClothProxyMeshFile" and content_dir and n.get("name") not in skip:
             names |= proxy_joints(n, content_dir)
     names.discard(None)
     names.discard("")
