@@ -22,6 +22,7 @@ values instead of being keyed, like the Maya version.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -35,6 +36,7 @@ from ..core.physics import HAIR_SWING_RADIANS
 PROP_ANIM = "s2_anim_name"       # on the armature object: name of the baked clip
 PROP_REPLACES = "s2_replaces"    # on an action: name of the hero's clip it replaces in game
 PROP_OWN_LENGTH = "s2_own_length"  # on an action that replaces a clip: 1 = with its own length
+PROP_REST = "s2_replaces_rest"   # on an action that replaces a clip: the rest pose it was made on
 PROP_MODE = "s2_anim_mode"       # on actions made here: the mode they were baked in
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
 MODES = ("game", "rotation", "rotation_only")
@@ -548,9 +550,30 @@ def set_replacement(arm_obj, clip_name, own_length=False):
     _key_everything(arm_obj, act)
     act[PROP_REPLACES] = clip_name
     act["s2_replaces_on"] = arm_obj.name
+    act[PROP_REST] = json.dumps(_rest_pose(arm_obj))
     act[PROP_OWN_LENGTH] = 1 if own_length else 0
     act.use_fake_user = True
     return act
+
+
+def _rest_pose(arm_obj):
+    """``{bone: numbers}`` an action's keys depend on; physics bones aside."""
+    out = {}
+    for b in arm_obj.data.bones:
+        if not physics.is_extra(b):
+            par = b.parent.matrix_local.inverted() if b.parent is not None else Matrix.Identity(4)
+            out[b.name] = [round(x, 5) for m in (par @ b.matrix_local, rig.offset_of(b)) for row in m[:3] for x in row]
+    return out
+
+
+def moved_bones(act, arm_obj):
+    """Bones whose rest pose changed since ``act`` was made to replace a clip: it plays differently now."""
+    try:
+        old = json.loads(act.get(PROP_REST) or "{}")
+    except ValueError:
+        return []
+    new = _rest_pose(arm_obj)
+    return sorted(n for n, v in old.items() if n in new and max(abs(a - b) for a, b in zip(v, new[n])) > 2e-3)
 
 
 def _key_everything(arm_obj, act):
@@ -643,7 +666,6 @@ def load_own_animation(path, custom_col, hero_col, fit_arm, clip_name, name=None
     longest); ``speed``: play it faster (for clips the game slows down); ``hide``: see ``core.retarget``;
     ``loop``: blend its end into its start; ``yaw``: degrees to turn it to the left.
     Returns a ``NamedAnimation`` for :func:`apply_animation`."""
-    import json
     import math as m_
     from . import exporter, hero_workflow as hw, model_import
     from ..core import retarget as R

@@ -700,6 +700,10 @@ def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress
         owner = anim.codename_of(arm)
         if owner and short_code(owner) != short_code(code):
             continue
+        moved = anim.moved_bones(act, arm)
+        if moved:
+            log("WARNING: the skeleton was fitted again after animation %s was made (%s): it will look different, "
+                "make it again" % (name, ", ".join(moved[:4])))
         tracks[folder + name] = anim.sample_action(act, arm)
         if act.get(anim.PROP_OWN_LENGTH):
             own_length.add(folder + name)
