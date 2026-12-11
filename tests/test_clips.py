@@ -98,3 +98,14 @@ def test_additive_clip_is_refused(tmp_path):
 def test_clips_the_game_never_plays():
     assert clips.is_played(DEADLOCK, CLIP + "out_of_combat_run_n")
     assert not clips.is_played(DEADLOCK, CLIP + "aim_weapon_run")
+
+
+@needs_tools
+def test_menu_clip_with_its_own_length(tmp_path):
+    path = "models/heroes_wip/nurse/clips/ui_shop"
+    out = clips.compile_clips(DEADLOCK, CS2, {path: {"head": [(None, ID)] * 60}}, str(tmp_path / "w"), S2V,
+                              own_length={path})
+    from source2_tools.core.pipeline._run import run_tool
+    run_tool([S2V, "-i", out[path + ".vnmclip_c"], "-d", "-o", str(tmp_path / "back" / "clips")])
+    back = next(os.path.join(d, f) for d, _s, fs in os.walk(tmp_path / "back") for f in fs if f.endswith(".dmx"))
+    assert len(dmx_anim.load_animations(back)[0].frames) == 60

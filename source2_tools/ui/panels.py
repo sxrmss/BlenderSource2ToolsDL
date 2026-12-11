@@ -248,6 +248,8 @@ class SOURCE2_PT_anim(_Panel, bpy.types.Panel):
         row.operator("source2.play_clip", icon="PLAY")
         row.operator("source2.bind_pose", text="POSE", icon="ARMATURE_DATA")
         col.operator("source2.replace_clip", icon="ACTION")
+        col.operator("source2.own_animation", icon="FILE_FOLDER")
+        col.prop(p, "own_length")
         for name in sorted(anim.replacements()):
             col.label(text="Replaces %s" % name, icon="CHECKMARK")
 

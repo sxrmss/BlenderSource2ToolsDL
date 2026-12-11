@@ -34,6 +34,7 @@ from ..core.physics import HAIR_SWING_RADIANS
 
 PROP_ANIM = "s2_anim_name"       # on the armature object: name of the baked clip
 PROP_REPLACES = "s2_replaces"    # on an action: name of the hero's clip it replaces in game
+PROP_OWN_LENGTH = "s2_own_length"  # on an action that replaces a clip: 1 = with its own length
 PROP_MODE = "s2_anim_mode"       # on actions made here: the mode they were baked in
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
 MODES = ("game", "rotation", "rotation_only")
@@ -531,8 +532,9 @@ def load_and_apply(arm_obj, clip_name, mode="game", strip_root_motion=False, cod
 
 
 # --------------------------------------------------------------------------- replacing the hero's clips
-def set_replacement(arm_obj, clip_name):
-    """Make the armature's current action the new version of the hero's clip ``clip_name`` (None: no longer)."""
+def set_replacement(arm_obj, clip_name, own_length=False):
+    """Make the armature's current action the new version of the hero's clip ``clip_name`` (None: no longer).
+    ``own_length``: the clip takes the action's length instead of the original's (menus only)."""
     act = arm_obj.animation_data.action if arm_obj.animation_data else None
     if act is None:
         raise ValueError("%s has no animation to use: load a clip and change it first." % arm_obj.name)
@@ -546,6 +548,7 @@ def set_replacement(arm_obj, clip_name):
     _key_everything(arm_obj, act)
     act[PROP_REPLACES] = clip_name
     act["s2_replaces_on"] = arm_obj.name
+    act[PROP_OWN_LENGTH] = 1 if own_length else 0
     act.use_fake_user = True
     return act
 
@@ -629,3 +632,73 @@ def sample_action(act, arm_obj, full=None):
                 arm_obj.pose.bones[name].matrix_basis = m
         _update()
     return out
+
+
+def load_own_animation(path, custom_col, hero_col, fit_arm, clip_name, name=None, fps=30.0, speed=1.0, hide=(),
+                       loop=False, yaw=0.0, workspace=None):
+    """Read an animation made for the custom model (``.fbx`` / ``.glb`` / ``.blend`` with its skeleton) as one for
+    the hero, standing in for the hero's ``clip_name``.  ``name``: which of the file's animations (default: the
+    longest); ``speed``: play it faster (for clips the game slows down); ``hide``: see ``core.retarget``;
+    ``loop``: blend its end into its start; ``yaw``: degrees to turn it to the left.
+    Returns a ``NamedAnimation`` for :func:`apply_animation`."""
+    import json
+    import math as m_
+    from . import exporter, hero_workflow as hw, model_import
+    from ..core import retarget as R
+    scene = bpy.context.scene
+    keep = (scene.render.fps, scene.render.fps_base, scene.frame_current, scene.frame_start, scene.frame_end)
+    before = {k: set(getattr(bpy.data, k)) for k in ("objects", "actions", "armatures", "meshes", "materials",
+                                                     "images", "collections", "shape_keys")}
+    col = bpy.data.collections.new("s2anim")
+    scene.collection.children.link(col)
+    try:
+        model_import._load_file(path, col, set(scene.collection.all_objects), anim=True)
+        bm = hw.bone_map_for(custom_col, hero_col, physics=False)
+        arms = [o for o in col.all_objects if o.type == "ARMATURE"]
+        arm = max(arms, key=lambda o: sum(b in o.data.bones for b in bm), default=None)
+        bm = {k: v for k, v in bm.items() if arm is not None and k in arm.data.bones}
+        if "pelvis" not in {v.lower() for v in bm.values()}:
+            raise ValueError("%s has no skeleton like the model's." % os.path.basename(path))
+        acts = [a for a in bpy.data.actions if a not in before["actions"]
+                and any(fc.data_path.startswith("pose.bones") for la in a.layers for st in la.strips
+                        for bag in st.channelbags for fc in bag.fcurves)]
+        if name is not None:
+            acts = [a for a in acts if name.lower() in a.name.lower()]
+        if not acts:
+            raise ValueError("%s has no animation%s." % (os.path.basename(path), " called %s" % name if name else ""))
+        act = max(acts, key=lambda a: a.frame_range[1] - a.frame_range[0])
+        ad = arm.animation_data or arm.animation_data_create()
+        ad.action = act
+        if getattr(ad, "action_slot", None) is None and len(act.slots):
+            ad.action_slot = act.slots[0]
+        file_fps = scene.render.fps / scene.render.fps_base
+        mw = arm.matrix_world.copy()
+
+        def world(get):
+            return {b: convert.matrix_to_source(convert.no_scale(mw @ get(b))) for b in bm}
+
+        rest = world(lambda b: arm.data.bones[b].matrix_local)
+        first, last = act.frame_range
+        count = max(2, int(round((last - first) / file_fps / speed * fps)) + 1)
+        frames = []
+        for k in range(count):
+            t = first + (last - first) * k / (count - 1)
+            scene.frame_set(int(m_.floor(t)), subframe=t - m_.floor(t))
+            frames.append(world(lambda b: arm.pose.bones[b].matrix))
+        raw = groups.get_str(custom_col, hw.ATTR_FIT)
+        placed = json.loads(raw) if raw else {}
+        half = m_.radians(placed.get("rotate_z", 0.0)) * 0.5
+        base = load_clip(codename_of(fit_arm), clip_name, workspace or workspace_of(fit_arm))
+        out = R.retarget(rest, frames, bm, exporter.collect_skeleton(fit_arm)[0], hw.hero_skeleton(hero_col), base,
+                         placed.get("scale", 1.0), (0.0, 0.0, m_.sin(half), m_.cos(half)), fps, hide=hide, yaw=yaw)
+        if loop:
+            R.loop(out)
+        return out
+    finally:
+        for k in ("objects", "actions", "collections", "meshes", "armatures", "shape_keys", "materials", "images"):
+            data = getattr(bpy.data, k)
+            for x in [x for x in data if x not in before[k]]:
+                if k != "shape_keys":
+                    data.remove(x)
+        scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end = keep[0], keep[1], keep[3], keep[4]
+        scene.frame_set(keep[2])

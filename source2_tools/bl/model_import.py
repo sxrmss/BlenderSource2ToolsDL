@@ -182,9 +182,9 @@ def _remove_new(before):
                 pass
 
 
-def _load_file(path, col, existing=()):
+def _load_file(path, col, existing=(), anim=False):
     """Load ``path`` into collection ``col`` (made the active collection while importing).  ``existing``: the
-    objects that were in the scene before, left alone."""
+    objects that were in the scene before, left alone.  ``anim``: also the animations of an FBX."""
     ext = os.path.splitext(path)[1].lower()
     vl = bpy.context.view_layer
     prev = vl.active_layer_collection
@@ -193,7 +193,7 @@ def _load_file(path, col, existing=()):
         vl.active_layer_collection = lc
     try:
         if ext == ".fbx":
-            bpy.ops.import_scene.fbx(filepath=path, use_anim=False)
+            bpy.ops.import_scene.fbx(filepath=path, use_anim=anim)
         elif ext == ".obj":
             bpy.ops.wm.obj_import(filepath=path)
         elif ext in (".glb", ".gltf"):

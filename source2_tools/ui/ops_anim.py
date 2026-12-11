@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bpy
+from bpy_extras.io_utils import ImportHelper
 
 from ..bl import anim, groups
 from ..core.pipeline.anim_export import ToolError, UnplayableClip
@@ -128,7 +129,7 @@ class SOURCE2_OT_replace_clip(bpy.types.Operator):
                 played = anim.check_replaceable(arm, name)
             except ClipError as e:
                 raise state.UserError(str(e).splitlines()[0])
-            anim.set_replacement(arm, name)
+            anim.set_replacement(arm, name, own_length=p.own_length)
             msg = "Build will replace %s" % name
             if act.get(anim.PROP_MODE) == "rotation":
                 msg += " (rotations only: use Game-accurate to move the body too)"
@@ -138,4 +139,42 @@ class SOURCE2_OT_replace_clip(bpy.types.Operator):
         return state.run(self, "Replace animation", go)
 
 
-CLASSES = (SOURCE2_OT_replace_clip, SOURCE2_OT_refresh_clips, SOURCE2_OT_play_clip, SOURCE2_OT_bind_pose)
+class SOURCE2_OT_own_animation(bpy.types.Operator, ImportHelper):
+    """Use an animation made for your model (FBX, glTF or .blend with the model's skeleton) in place of the one
+    picked in the list"""
+    bl_idname = "source2.own_animation"
+    bl_label = "Use my animation"
+
+    filter_glob: bpy.props.StringProperty(default="*.fbx;*.glb;*.gltf;*.blend", options={"HIDDEN"})
+    speed: bpy.props.FloatProperty(name="Speed", default=1.0, min=0.1, max=10.0,
+                                   description="Play it faster, for animations the game slows down")
+
+    yaw: bpy.props.FloatProperty(name="Turn", default=0.0, min=-180.0, max=180.0,
+                                 description="Degrees to turn it to the left (negative: right), for menus that "
+                                             "don't look at the hero from the front")
+    loop: bpy.props.BoolProperty(name="Loop smoothly", default=False,
+                                 description="Blend the end into the start, for animations that repeat")
+
+    def execute(self, context):
+        p = context.scene.source2
+
+        def go():
+            if not (0 <= p.clip_index < len(p.clips)):
+                raise state.UserError("Pick the animation to replace in the list first.")
+            name = p.clips[p.clip_index].clip
+            fit, cust = state.fit(), state.custom()
+            try:
+                anim.check_replaceable(fit, name)
+                with state.progress("Animation"):
+                    a = anim.load_own_animation(self.filepath, cust, state.hero(), fit, name, speed=self.speed,
+                                                loop=self.loop,
+                                                yaw=self.yaw)
+            except (ClipError, ValueError) as e:
+                raise state.UserError(str(e).splitlines()[0])
+            anim.apply_animation(a, fit, mode="game")
+            anim.set_replacement(fit, name, own_length=p.own_length)
+            return "Build will replace %s with it (%d frames)" % (name, len(a.frames))
+        return state.run(self, "Animation", go)
+
+
+CLASSES = (SOURCE2_OT_own_animation, SOURCE2_OT_replace_clip, SOURCE2_OT_refresh_clips, SOURCE2_OT_play_clip, SOURCE2_OT_bind_pose)

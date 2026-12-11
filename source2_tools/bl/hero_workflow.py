@@ -694,19 +694,21 @@ def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress
     """Compile the animations made to replace the hero's (``anim.replacements``): ``{game path: file}``."""
     from ..core.pipeline import clips
     from . import anim
-    tracks = {}
+    tracks, own_length = {}, set()
     folder = os.path.dirname(info["vmdl_rel"]) + "/clips/"
     for name, (act, arm) in anim.replacements().items():
         owner = anim.codename_of(arm)
         if owner and short_code(owner) != short_code(code):
             continue
         tracks[folder + name] = anim.sample_action(act, arm)
+        if act.get(anim.PROP_OWN_LENGTH):
+            own_length.add(folder + name)
         log("animation %s: %s" % (name, act.name))
     if not tracks:
         return {}
     _step(progress, 0.88, "Compiling animations")
     return clips.compile_clips(deadlock_root, cs2_root, tracks, os.path.join(mod_dir, "clips_src"),
-                               st.source2viewer(), log)
+                               st.source2viewer(), log, own_length)
 
 
 class BuildResult(object):

@@ -134,6 +134,10 @@ class S2SceneProps(bpy.types.PropertyGroup):
     anim_mode: EnumProperty(name="Mode", default="game", items=(
         ("game", "Game-accurate", "Exactly what you'll see in Deadlock"),
         ("rotation", "Rotation only", "Keeps your model's proportions (spot weight problems)")))
+    own_length: BoolProperty(name="Keep its own length (menus)", default=False,
+                             description="The replaced animation lasts as long as yours instead of being stretched "
+                                         "to the game's. Only for menu animations such as ui_shop: in a match the "
+                                         "game counts on the original length")
     # checks
     issues: CollectionProperty(type=S2Issue)
     issue_index: IntProperty(default=-1)

@@ -180,6 +180,10 @@ animations layered on top of others (flinches, aiming) can't be replaced.
 > Heroes often have several versions of a move: `weapon_run_n` is the run while fighting, `out_of_combat_run_n` the one
 > you see the rest of the time. Change both.
 
+**Use an animation made for your model.** Pick the animation to replace, click **Use my animation** and choose a file
+with your model's skeleton (`.fbx`, `.glb` or `.blend`). For menus, tick *Keep its own length* first, and use *Loop
+smoothly*, *Turn* and *Speed* in the file window to make it fit the screen.
+
 When you're done, click **POSE** to snap back to the starting pose.
 
 ### 6. Check & UVs
