@@ -58,6 +58,9 @@ def kind_of(col):
     return col.get(KIND, "") if col is not None else ""
 
 
+PROP_SHOWN = "s2_shown"         # on a mesh: "group|choice|choice": the hero's parts it only shows with
+
+
 def find_group(kind, codename=None):
     """Newest collection of ``kind`` (optionally for hero ``codename``), or None."""
     found = [c for c in bpy.data.collections if c.get(KIND) == kind and

@@ -126,3 +126,19 @@ def physics_feel(p):
     """The physics sliders, as ``core.physics.preset`` takes them: ``{kind: {slider: value}}``."""
     from ..core import physics as P
     return {k: {f: getattr(p, "phys_%s_%s" % (f, k)) for f in P.FEELS} for k in P.KINDS}
+
+_groups_of = {}             # vmdl path -> (its time, body groups): menus read this on every redraw
+
+
+def body_groups():
+    """The parts the game switches between on the imported hero: ``[(group, [choices])]``."""
+    import os
+    from ..bl import hero_workflow as hw
+    from ..core.pipeline import vmdl
+    path = hw.hero_info(hero(False)).get("vmdl", "")
+    if not os.path.isfile(path):
+        return []
+    t = os.path.getmtime(path)
+    if _groups_of.get(path, (None,))[0] != t:
+        _groups_of[path] = (t, vmdl.body_groups(vmdl.load(path)))
+    return _groups_of[path][1]

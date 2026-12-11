@@ -554,6 +554,33 @@ def list_physics(doc: Document) -> Dict[str, List[str]]:
 
 
 # --------------------------------------------------------------------------- inspection helpers
+# --------------------------------------------------------------------------- parts the game shows and hides
+def body_groups(doc: Document) -> List[Tuple[str, List[str]]]:
+    """``[(group, [choices])]`` of the model's parts the game switches between; groups with one choice are left out."""
+    lst = find_list(doc, "BodyGroupList")
+    out = []
+    for g in lst["children"] if lst else []:
+        names = [c.get("name", "") for c in g.get("children", []) if c.get("_class") == "BodyGroupChoice"]
+        if len(names) > 1:
+            out.append((g.get("name", ""), names))
+    return out
+
+
+def add_part(doc: Document, name: str, filename: str, group: str, choices: Iterable[str]) -> None:
+    """Add a render mesh that only shows with the ``choices`` of the body group ``group``."""
+    _mesh_nodes(doc).append({"_class": "RenderMeshFile", "name": name, "filename": filename.replace("\\", "/")})
+    lst = find_list(doc, "BodyGroupList")
+    for g in lst["children"] if lst else []:
+        if g.get("name") == group:
+            for c in g.get("children", []):
+                if c.get("name") in set(choices):
+                    c.setdefault("meshes", []).append(name)
+    lods = find_list(doc, "LODGroupList")
+    for lod in lods["children"] if lods else []:
+        if lod.get("_class") == "LODGroup":
+            lod.setdefault("mesh_references", []).append({"mesh_name": name})
+
+
 def mesh_files(doc: Document) -> List[str]:
     """Unique DMX files referenced by render meshes, in order."""
     seen, out = set(), []

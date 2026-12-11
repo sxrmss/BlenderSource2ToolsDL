@@ -54,7 +54,7 @@ class RegisterTests(_Base):
         self.assertFalse(p.match_proportions or p.loose_hands)
         self.assertEqual(p.bind_method, "retarget")
         self.assertIn("SOURCE2_PT_build", dir(bpy.types))
-        self.assertEqual(len(panels.CLASSES), 17)
+        self.assertEqual(len(panels.CLASSES), 18)
 
     def test_settings_fields_write_the_settings_file(self):
         p = bpy.context.scene.source2

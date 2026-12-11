@@ -248,6 +248,30 @@ class SOURCE2_OT_refresh_build(bpy.types.Operator):
         return state.run(self, "Parts", go)
 
 
+class SOURCE2_OT_part_shown(bpy.types.Operator):
+    """When the game shows the selected meshes: the hero's abilities and animations switch between these parts"""
+    bl_idname = "source2.part_shown"
+    bl_label = "Shown"
+    bl_options = {"UNDO"}
+
+    choice: bpy.props.StringProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        def go():
+            sel = state.selected_meshes(context)
+            mine = hw.swap_meshes(state.swap())
+            if not sel or any(m not in mine for m in sel):
+                raise state.UserError("Select meshes of your model (after BIND).")
+            group, _, c = self.choice.partition("|")
+            for m in sel:
+                was, *choices = (m.get(groups.PROP_SHOWN) or "").split("|")
+                choices = choices if was == group else []
+                choices = [x for x in choices if x != c] if c in choices else choices + [c]
+                m[groups.PROP_SHOWN] = "|".join([group] + choices) if c and choices else ""
+            return "%d mesh(es): %s" % (len(sel), sel[0][groups.PROP_SHOWN].replace("|", " / ") or "always shown")
+        return state.run(self, "Parts", go)
+
+
 class SOURCE2_OT_build(bpy.types.Operator):
     """Build the mod: textures, materials, model, compile, pack (and install into Deadlock)"""
     bl_idname = "source2.build"
@@ -356,5 +380,5 @@ class SOURCE2_OT_open_folder(bpy.types.Operator):
 
 CLASSES = (SOURCE2_OT_autodetect, SOURCE2_OT_check_updates, SOURCE2_OT_update_install, SOURCE2_OT_update_skip,
            SOURCE2_OT_update_notes, SOURCE2_OT_update_prompt, SOURCE2_OT_refresh_heroes, SOURCE2_OT_import_hero,
-           SOURCE2_OT_import_model, SOURCE2_OT_import_vpk_model, SOURCE2_OT_use_selected, SOURCE2_OT_refresh_build, SOURCE2_OT_build,
+           SOURCE2_OT_import_model, SOURCE2_OT_import_vpk_model, SOURCE2_OT_use_selected, SOURCE2_OT_refresh_build, SOURCE2_OT_part_shown, SOURCE2_OT_build,
            SOURCE2_OT_refresh_mods, SOURCE2_OT_uninstall_mod, SOURCE2_OT_open_folder)

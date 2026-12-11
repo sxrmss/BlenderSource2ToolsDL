@@ -234,3 +234,20 @@ def test_wind_needs_width():
     assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 4
     _sk, chains = skirt(n=1, kind="breast")
     assert P.joint_params(chains[0], wind=True)[0]["extrude_sides"] == 0
+
+
+def test_parts_shown_with_a_body_group():
+    doc = _doc()
+    doc.root["rootNode"]["children"] += [
+        {"_class": "BodyGroupList", "children": [
+            {"_class": "BodyGroup", "name": "gun", "children": [
+                {"_class": "BodyGroupChoice", "name": "on", "meshes": ["a"]},
+                {"_class": "BodyGroupChoice", "name": "off", "meshes": []}]},
+            {"_class": "BodyGroup", "name": "only", "children": [{"_class": "BodyGroupChoice", "name": "x"}]}]},
+        {"_class": "LODGroupList", "children": [{"_class": "LODGroup", "mesh_references": [{"mesh_name": "a"}]}]}]
+    assert vmdl.body_groups(doc) == [("gun", ["on", "off"])]
+    vmdl.add_part(doc, "hat", "x/hat.dmx", "gun", ["off"])
+    assert ("hat", "x/hat.dmx") in vmdl.list_render_meshes(doc)
+    choice = {n["name"]: n.get("meshes") for n in kv3.walk(doc) if n.get("_class") == "BodyGroupChoice"}
+    assert choice == {"on": ["a"], "off": ["hat"], "x": None}
+    assert {"mesh_name": "hat"} in next(n for n in kv3.walk(doc) if n.get("_class") == "LODGroup")["mesh_references"]

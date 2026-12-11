@@ -900,10 +900,33 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                 if not back_solve and not any("cloth_enable" in m.vertex_floats for m in scene.meshes):
                     say("WARNING: the cloth proxy %s moves nothing: weight it to physics bones, or paint "
                         "cloth_enable on the model too" % mesh.name)
+        parts = {}
+        if any(m.get(groups.PROP_SHOWN) for m in meshes):
+            known = {(g, c) for g, choices in vmdl.body_groups(src_doc) for c in choices}
+            always = []
+            for obj, mesh in zip(meshes, list(scene.meshes)):
+                group, *choices = (obj.get(groups.PROP_SHOWN) or "").split("|")
+                choices = [c for c in choices if (group, c) in known]
+                if choices:
+                    parts.setdefault((group,) + tuple(sorted(choices)), []).append(mesh)
+                else:
+                    always.append(mesh)
+            if not always:
+                raise WorkflowError("All your meshes only show sometimes: leave the body always visible.")
         res.checks += _check_model(scene, twins, find_group("hero", code), info, st, say)
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)
+        if parts:
+            scene.meshes = always
         dmx_model.save_scene(scene, dmx_path)
+        part_files = []
+        for k, (key, part) in enumerate(sorted(parts.items(), key=lambda t: t[0])):
+            rel = "%s/%s_%s_part%d.dmx" % (os.path.dirname(vmdl_rel), code, slug, k)
+            from ..core import scene as S_
+            dmx_model.save_scene(S_.Scene(skeleton=scene.skeleton, meshes=part, materials=scene.materials),
+                                 os.path.join(mod_dir, *rel.split("/")))
+            part_files.append(("%s_part%d" % (slug, k), rel, key[0], key[1:]))
+            say("shown only with %s: %s" % (", ".join(key[1:]), ", ".join(m.name for m in part)))
         say("exported %d mesh(es), %d verts, %d tris -> %s" % (
             len(scene.meshes), sum(len(m.positions) for m in scene.meshes), sum(len(m.faces) for m in scene.meshes),
             dmx_rel))
@@ -924,7 +947,9 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             rm += [n] + vmdl.lod_variants(doc, n)
         if rm:
             vmdl.remove_render_meshes(doc, rm)
-        stale = vmdl.remove_stale_proxies(doc, mod_dir, [dmx_rel])
+        for name, rel, group, choices in part_files:
+            vmdl.add_part(doc, name, rel, group, choices)
+        stale = vmdl.remove_stale_proxies(doc, mod_dir, [dmx_rel] + [f[1] for f in part_files])
         if stale:
             say("removed the hero's own cloth: " + ", ".join(stale))
         for name, rel, mesh, back_solve in proxies:
@@ -947,7 +972,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         _step(progress, 0.5, "Compiling with resourcecompiler (this can take several minutes)...")
         say("compiling addon %s ..." % res.addon)
         cres = s2compile.compile_model(dl, cs2, mod_dir, vmdl_rel, addon=res.addon, custom_materials=res.materials,
-                                       raise_on_error=False, check_meshes=[dmx_rel])
+                                       raise_on_error=False, check_meshes=[dmx_rel] + [f[1] for f in part_files])
         res.compiled, res.failed = cres.compiled, cres.failed
         say("compile ok=%s compiled=%s failed=%s" % (cres.ok, cres.compiled, cres.failed))
         res.warnings += list(cres.warnings)

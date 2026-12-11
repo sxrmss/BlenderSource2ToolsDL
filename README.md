@@ -100,11 +100,14 @@ Open **Hair & cloth physics** under this panel to adjust:
 | **Add chain** | Your model has no hair bones? Select a bone, pick how many bones you want, add a chain and paint it. Its length comes from the *Kind* and your model's height; set *Length* to choose it, or turn on *To 3D cursor* and put the cursor at the tip of the hair, tail or hem first. |
 | **Smooth cloth weights** | How many times BIND blends the weights of skirts, coats and sleeves between their chains, so they bend as one surface instead of stiff strips. The button next to it smooths once more (selected bones, or all of them). |
 | **Stiffness** | How strongly hair and cloth hold their shape. |
+| **Softness / Bounce / Swing** | One set of sliders per kind of bone on your model. *Softness*: how slow and loose it is. *Bounce*: how long it keeps swinging. *Swing*: how far it may go. 1 is the default. |
 | **Preview physics** | Shows hair and cloth moving in Blender the way Deadlock's own simulation moves them. Load an animation on your model first, and click again after changing a setting. Most animations run on the spot: set *Running speed* (about 300) to see the swing of a moving hero. Skirts and coats are shown as separate chains. |
 | **Skirt & coat move as one sheet** | Neighbouring skirt and coat bones are simulated as one surface, instead of strips that swing on their own. |
 | **Use selected as cloth sheet** | Got your own simple mesh for the cloth? Select it after BIND: it's simulated instead of the skirt or coat it covers. Paint a vertex group called `cloth_enable` to choose which parts move. |
 | **Twist-free tails & ribbons** | Gives tails, ribbons and accessories a width, so they don't twist around themselves. |
 | **Skirt & coat collide with the legs** | Build fits collision capsules to your model's legs. |
+| **Hair & capes hit the body** | Hair, capes, tails and ribbons rest on the chest, head and arms instead of passing through. Off by default. |
+| **Wind** | Keeps hair and cloth moving while the hero stands still. Try 5 to 10 (0 = none). The preview doesn't show it. |
 | **Jiggle** | Soft-body bones as short cloth chains (default) or as ModelDoc jiggle bones. |
 
 Then check the bones and nudge any that are off:
@@ -234,6 +237,14 @@ touches or overwrites anyone else's mods.
 
 > **First build, heads-up:** Deadlock needs a small setting to load mods. If you already use a mod manager it's
 > done already. If not, Build sets it up for you (and keeps a backup).
+
+**Parts that show and hide.** Deadlock switches some parts of a hero on and off: a bow being reloaded, a bag, a
+second head. Select meshes of your model and open **Selected shows** to make them appear only together with one of
+those parts. Which parts there are depends on the hero.
+
+**Before you play.** Build tries your model on the hero's standing animation and looks over the animations you replaced.
+It tells you when the character lies down, faces the wrong way, tears apart, isn't bound somewhere or has one bone for
+all fingers. The mod is still built: have a look at what it says.
 
 ---
 

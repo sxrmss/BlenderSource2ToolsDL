@@ -58,6 +58,23 @@ class SOURCE2_UL_parts(bpy.types.UIList):
         layout.label(text=item.mesh)
 
 
+class SOURCE2_MT_shown(bpy.types.Menu):
+    bl_idname = "SOURCE2_MT_shown"
+    bl_label = "When the selected meshes show"
+
+    def draw(self, context):
+        sel = state.selected_meshes(context)
+        now = (sel[0].get(groups.PROP_SHOWN) or "").split("|") if sel else [""]
+        col = self.layout
+        col.operator("source2.part_shown", text="Always", icon="CHECKMARK" if len(now) < 2 else "BLANK1").choice = ""
+        for group, choices in state.body_groups():
+            col.separator()
+            col.label(text="Only with %s:" % group)
+            for c in choices:
+                on = group == now[0] and c in now[1:]
+                col.operator("source2.part_shown", text=c, icon="CHECKMARK" if on else "BLANK1").choice = group + "|" + c
+
+
 class SOURCE2_UL_mods(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_prop, index):
         layout.label(text=item.pak, icon="PACKAGE" if item.mod else "LOCKED")
@@ -299,6 +316,11 @@ class SOURCE2_PT_build(_Panel, bpy.types.Panel):
         row.operator("source2.refresh_build", text="", icon="FILE_REFRESH")
         if len(p.mesh_rows):
             col.template_list("SOURCE2_UL_parts", "", p, "mesh_rows", p, "part_index", rows=4)
+        sel = state.selected_meshes(context)
+        row = col.row(align=True)
+        row.enabled = bool(sel)
+        shown = (sel[0].get(groups.PROP_SHOWN) or "").split("|")[1:] if sel else []
+        row.menu("SOURCE2_MT_shown", text="Selected shows: " + (", ".join(shown) if shown else "always"), icon="HIDE_OFF")
         col.prop(p, "keep_shape")
         col.prop(p, "install")
         col.prop(p, "export_dir")
@@ -351,7 +373,7 @@ class SOURCE2_PT_material(bpy.types.Panel):
         col.prop(mp, "self_illum")
 
 
-CLASSES = (SOURCE2_UL_heroes, SOURCE2_UL_clips, SOURCE2_UL_issues, SOURCE2_UL_parts, SOURCE2_UL_mods,
+CLASSES = (SOURCE2_MT_shown, SOURCE2_UL_heroes, SOURCE2_UL_clips, SOURCE2_UL_issues, SOURCE2_UL_parts, SOURCE2_UL_mods,
            SOURCE2_PT_main, SOURCE2_PT_settings, SOURCE2_PT_hero, SOURCE2_PT_model, SOURCE2_PT_fit, SOURCE2_PT_physics,
            SOURCE2_PT_weights, SOURCE2_PT_anim, SOURCE2_PT_check, SOURCE2_PT_build, SOURCE2_PT_mods,
            SOURCE2_PT_material)
