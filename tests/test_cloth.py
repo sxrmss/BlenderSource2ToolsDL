@@ -87,9 +87,9 @@ def test_wide_chains():
     _sk, chains = skirt(n=1, kind="tail")
     wide = P.joint_params(chains[0], wide=True)
     assert all(j["extrude_sides"] == 4 and j["twist_relax"] == 0.0 for j in wide)
-    assert "extrude_sides" not in P.joint_params(chains[0])[0]
+    assert P.joint_params(chains[0])[0]["extrude_sides"] == 0
     _sk, chains = skirt(n=1, kind="hair")
-    assert "extrude_sides" not in P.joint_params(chains[0], wide=True)[0]
+    assert P.joint_params(chains[0], wide=True)[0]["extrude_sides"] == 0
 
 
 def _edges(mesh):

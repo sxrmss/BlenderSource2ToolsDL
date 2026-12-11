@@ -396,6 +396,8 @@ def joint_params(chain: Chain, unit: float = 1.0, stiffness: float = 1.0, collid
             "stray_radius_stretchiness": 0.0, "friction": pr["friction"] if j.simulate else 0.0,
             "bend_spring": pr["bend"], "torsion_spring": 0.0, "extra_iterations": 0, "suspender": 0.0,
         })
+        # named even when off: left out, it takes the hero chains' default, a 15 inch wide ribbon
+        d["extrude_sides"] = 0
         if wide:
             d.update({"extrude_sides": WIDE_SIDES, "extrude_radius": round(width, 4), "extrude_twist": 90.0})
         if not pr["radius"]:
