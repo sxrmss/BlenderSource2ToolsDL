@@ -499,7 +499,7 @@ def add_physics(custom_col, hero_col, fit_arm, bone_map=None, kinds=None, log=No
     path = hero_info(hero_col).get("vmdl")
     native = {}
     if path and os.path.isfile(path):
-        joint_names = {name.casefold(): name for name in vmdl.cloth_joint_names(vmdl.load(path))}
+        joint_names = {name.casefold(): name for name in vmdl.cloth_joint_names(vmdl.load(path), hero_info(hero_col).get("hero_dir") or "")}
         for b in custom_arm.data.bones:
             target = joint_names.get(rig.s2_name(b).casefold())
             if target and target in fit_arm.data.bones and b.name not in base and rig.s2_name(b) not in base:
@@ -823,7 +823,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                     if a is not None:
                         extra.update(rig.s2_name(b) for b in physics.extra_bones(a))
                 twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra,
-                                                     native_cloth=vmdl.cloth_joint_names(src_doc))
+                                                     native_cloth=vmdl.cloth_joint_names(src_doc, info["hero_dir"]))
                 say("keep shape: %d bones follow the hero's animation at the model's own proportions" % len(twins))
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)
@@ -853,6 +853,9 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             a = groups.mesh_armature(m)
             if a is not None and a not in arms:
                 arms.append(a)
+        stale = vmdl.remove_stale_proxies(doc, mod_dir, [dmx_rel])
+        if stale:
+            say("removed the hero's own cloth: " + ", ".join(stale))
         for t in twins:
             vmdl.add_orient_constraint(doc, t.name, t.source, t.position, S.quat_to_euler(t.rotation))
         for a in arms:

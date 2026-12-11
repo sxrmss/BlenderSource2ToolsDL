@@ -281,6 +281,14 @@ def _read_mesh(sc, dag, shape, cpos, crot, jl_map, mat_key):
                         u = vals[idx[k] if idx is not None else k]
                         lst.append((u[0], u[1] if flip else 1.0 - u[1]))
             poly = []
+    for name in vd.get("vertexFormat", []) or []:
+        if not name.startswith("cloth_") or name not in vd:
+            continue
+        vals, idx = vd[name], vd.get(name + "Indices")
+        out = [0.0] * nverts
+        for c in range(len(pos_idx) if pos_idx is not None else nverts):
+            out[pos_idx[c] if pos_idx is not None else c] = float(vals[idx[c] if idx is not None else c])
+        mesh.vertex_floats[name.split("$")[0]] = out
     # skin
     w_vals, w_idx, _ = _stream(vd, "weights")
     i_vals, i_idx, _ = _stream(vd, "indices")
@@ -489,6 +497,11 @@ def _write_mesh(scene, mesh, nbones):
         if len(uvs) == ncorners:
             k += 1
             add_uv("texcoord$%d" % k, uvs)
+    for name, vals in mesh.vertex_floats.items():
+        stream = name + "$0"
+        vd.set(stream, "float_array", [float(v) for v in vals])
+        vd.set(stream + "Indices", "int_array", corner_vert)
+        fmt.append(stream)
     if skin is not None:
         flat_i, flat_w = [], []
         pad_i, pad_w = [0] * jc, [0.0] * jc

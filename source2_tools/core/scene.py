@@ -141,6 +141,7 @@ class Mesh:
     weights: List[List[Tuple[int, float]]] = field(default_factory=list)  # per vertex (empty => rigid/unskinned)
     parent_bone: int = -1          # for rigid meshes attached to a bone
     corner_colors: List[Tuple[float, float, float, float]] = field(default_factory=list)
+    vertex_floats: Dict[str, List[float]] = field(default_factory=dict)   # painted maps (cloth_enable...), per vertex
 
     def corner_count(self) -> int:
         return sum(len(f) for f in self.faces)

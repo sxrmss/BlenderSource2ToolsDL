@@ -14,6 +14,7 @@ the same names are used by ``BodyGroupChoice.meshes`` and ``LODGroup.mesh_refere
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -229,12 +230,96 @@ def list_cloth_chains(doc: Document) -> List[str]:
     return [n.get("name", "") for n in kv3.walk(doc) if n.get("_class") == "ClothChain"]
 
 
-def cloth_joint_names(doc: Document):
+def cloth_joint_names(doc: Document, content_dir: str = ""):
     """Joints whose motion the native cloth solver can drive. A fixed collision anchor
-    still takes its pose from animation and can use the model's fitted proportions."""
-    return {j["joint_name"] for n in kv3.walk(doc) if n.get("_class") == "ClothChain"
-            for j in n.get("chain", {}).get("joints", []) if j.get("joint_name")
-            and (j.get("simulate", True) or j.get("allow_rotation", False))}
+    still takes its pose from animation and can use the model's fitted proportions.
+    ``content_dir``: where the document's files are, to also read what its cloth proxies drive."""
+    names = {j["joint_name"] for n in kv3.walk(doc) if n.get("_class") == "ClothChain"
+             for j in n.get("chain", {}).get("joints", []) if j.get("joint_name")
+             and (j.get("simulate", True) or j.get("allow_rotation", False))}
+    for n in kv3.walk(doc):
+        cls = n.get("_class")
+        if cls == "ClothNode" and (not n.get("is_static_node") or n.get("allow_rotation")):
+            names.add(n.get("cloth_node_root_bone"))
+        elif cls == "JiggleBone":
+            names.add(n.get("jiggle_root_bone"))
+        elif cls == "ClothProxyMeshFile" and content_dir:
+            names |= proxy_joints(n, content_dir)
+    names.discard(None)
+    names.discard("")
+    return names
+
+
+# --------------------------------------------------------------------------- cloth proxies
+def list_cloth_proxies(doc: Document) -> List[dict]:
+    return [n for n in kv3.walk(doc) if n.get("_class") == "ClothProxyMeshFile"]
+
+
+def proxy_joints(node: dict, content_dir: str):
+    """Names of the joints a back-solving ``ClothProxyMeshFile`` drives: those its simulated vertices follow."""
+    from ..formats import dmx_model
+    path = os.path.join(content_dir, *node.get("filename", "").split("/"))
+    if not node.get("back_solve_joints") or not os.path.isfile(path):
+        return set()
+    scene = dmx_model.load_scene(path)
+    least = float(node.get("back_solve_influence_threshold", 0.05))
+    out = set()
+    for mesh in scene.meshes:
+        enable = mesh.vertex_floats.get("cloth_enable") or [1.0] * len(mesh.positions)
+        for on, weights in zip(enable, mesh.weights):
+            if on > 0.0:
+                out.update(scene.skeleton.bones[b].name for b, w in weights if w >= least)
+    return out
+
+
+def remove_stale_proxies(doc: Document, content_dir: str, own: Iterable[str] = ()) -> List[str]:
+    """Remove the hero's cloth proxies that nothing follows any more once its meshes were replaced.
+
+    A proxy stays when a render mesh of ``doc`` (read from ``content_dir``) carries painted cloth maps, or is
+    skinned to a joint the proxy drives.  ``own``: mesh files of the swap, whose painted maps aren't for the hero's
+    proxies.  Cloth elements tied to a removed proxy's vertices go with it.
+    Returns the removed proxies' names."""
+    from ..formats import dmx_model
+    if not list_cloth_proxies(doc):
+        return []
+    used, painted = set(), False
+    for f in mesh_files(doc):
+        path = os.path.join(content_dir, *f.split("/"))
+        if not os.path.isfile(path):
+            continue
+        scene = dmx_model.load_scene(path)
+        for mesh in scene.meshes:
+            painted = painted or (f not in own and "cloth_enable" in mesh.vertex_floats)
+            used.update(scene.skeleton.bones[b].name.lower() for vw in mesh.weights for b, w in vw if w > 0.0)
+    removed: List[str] = []
+
+    def stale(n):
+        if n.get("add_bones_to_render_mesh") and painted:
+            return False
+        return not any(j.lower() in used for j in proxy_joints(n, content_dir))
+
+    def prune(children, drop):
+        keep = []
+        for c in children:
+            if isinstance(c, dict) and drop(c):
+                continue
+            if isinstance(c, dict) and isinstance(c.get("children"), list):
+                prune(c["children"], drop)
+            keep.append(c)
+        children[:] = keep
+
+    def drop_proxy(n):
+        if n.get("_class") == "ClothProxyMeshFile" and stale(n):
+            removed.append(n.get("name", ""))
+            return True
+        return False
+
+    prune(_root_children(doc), drop_proxy)
+    if removed:
+        # proxy vertices are numbered by proxy: every reference to one is now wrong
+        prune(_root_children(doc), lambda n: str(n.get("_class", "")).startswith("Cloth") and any(
+            isinstance(v, str) and v.startswith("$cloth_m") for v in n.values()))
+    return removed
 
 
 def remove_cloth(doc: Document, chains: Optional[Iterable[str]] = None, drop_softbody: bool = True) -> List[str]:
