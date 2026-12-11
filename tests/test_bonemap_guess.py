@@ -178,3 +178,15 @@ def test_unused_copy_of_the_skeleton_is_dropped():
     assert [left[b] for b, _w in sc.meshes[0].weights[0]] == ["head_0", "l_foot_0"]
     assert left[sc.skeleton.bones[left.index("spine_0")].parent] == "hips_0"
     assert G.drop_idle_copies(sc) == 0
+
+
+def test_biped_fingers():
+    rows = [("Bip01", None, (0, 0, 40)), ("Bip01 L Hand", "Bip01", (0, 20, 40)),
+            ("Bip01 L Finger0", "Bip01 L Hand", (1, 21, 40)), ("Bip01 L Finger01", "Bip01 L Finger0", (1, 22, 40)),
+            ("Bip01 L Finger1", "Bip01 L Hand", (0, 22, 40)), ("Bip01 L Finger1Nub", "Bip01 L Finger1", (0, 23, 40))]
+    hero = HERO + ["finger_thumb_1_L", "finger_middle_0_L"]
+    m = G.guess_bone_map(skel(rows), hero)
+    assert m["Bip01 L Finger0"] == "finger_thumb_0_L" and m["Bip01 L Finger01"] == "finger_thumb_1_L"
+    assert m["Bip01 L Finger1"] == "finger_middle_0_L" and "Bip01 L Finger1Nub" not in m     # a mitten
+    rows.append(("Bip01 L Finger2", "Bip01 L Hand", (0, 22, 39)))
+    assert G.guess_bone_map(skel(rows), hero)["Bip01 L Finger1"] == "finger_index_0_L"

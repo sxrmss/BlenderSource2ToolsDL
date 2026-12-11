@@ -325,7 +325,29 @@ def guess_bone_map(skel: S.Skeleton, hero_names: Iterable[str]) -> Dict[str, str
             cur = nxt[0] if nxt else None
             k += 1
 
+    _biped_fingers(skel, world, put)
     return {skel.bones[i].name: h for i, h in out.items()}
+
+
+_BIPED_FINGER = re.compile(r"^bip\w*?[ _.-]+([lr])[ _.-]+finger(\d)(\d?)(?![\da-z])", re.I)
+
+
+def _biped_fingers(skel, world, put):
+    """3ds Max Biped fingers: ``Bip01 L Finger0`` (the thumb), ``Finger01``, ``Finger1`` (the index) ...  A hand
+    with a single finger besides the thumb has all four in it: it follows the hero's middle one."""
+    found = []
+    for i, b in enumerate(skel.bones):
+        m = _BIPED_FINGER.match(clean_name(b.name))
+        if m and not re.search(r"(end|nub)", b.name, re.I):
+            found.append((i, m.group(1).upper(), int(m.group(2)), int(m.group(3) or 0)))
+    for side in "LR":
+        mine = [f for f in found if f[1] == side]
+        kinds = ["thumb", "index", "middle", "ring", "pinky"]
+        if {f[2] for f in mine} == {0, 1}:
+            kinds[1] = "middle"
+        for i, _s, finger, joint in mine:
+            if finger < len(kinds):
+                put(i, "finger_%s_%d_%s" % (kinds[finger], joint, side))
 
 
 def _side_from_x(world, i):
