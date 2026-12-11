@@ -554,15 +554,21 @@ def _material_dir(info, mod_slug):
 def _finish_swap(result_meshes, info, custom_col, hero_col, mod_name, hide_sources, log):
     from . import materials_export
     code = info["codename"]
+    result_meshes, proxies = list(result_meshes), []
     old = find_group("swap", code)
     if old is not None:
+        from . import physics
+        proxies = [m for m in groups.meshes_of(old) if physics.is_proxy(m)]
+        arm = groups.mesh_armature(result_meshes[0])
+        for m in proxies:
+            importer.bind(m, arm)
         for m in groups.meshes_of(old):
-            if m not in result_meshes:
+            if m not in result_meshes and m not in proxies:
                 bpy.data.objects.remove(m, do_unlink=True)
         bpy.data.collections.remove(old)
     col = groups.new_group("%s_swap" % code, "swap")
     groups.copy_hero_info(hero_col, col)
-    for m in result_meshes:
+    for m in result_meshes + proxies:
         groups.link(m, col)
     src = groups.get_str(custom_col, ATTR_SOURCE)
     default_mod = os.path.splitext(os.path.basename(src))[0] if src else custom_col.name.replace("_custom", "")
@@ -656,13 +662,19 @@ def swap(custom_col, hero_col, bone_map="valvebiped_to_deadlock", meshes=None, m
             "fallbacks": fallbacks, "materials": mats, "scale": factor, "physics": phys}
 
 
+def swap_meshes(swap_col):
+    """The meshes of the model itself: everything in the swap but its cloth proxies."""
+    from . import physics
+    return [m for m in groups.meshes_of(swap_col) if not physics.is_proxy(m)]
+
+
 def validate_swap(swap_col, max_influences=4):
     """Pre-export checks of every mesh in the swap collection against the hero skeleton names."""
     from . import skeleton_fit, validate
     info = _require_info(swap_col)
     hero = find_group("hero", info["codename"])
     names = [rig.s2_name(b) for b in groups.armature_of(hero).data.bones] if hero and groups.armature_of(hero) else None
-    meshes = groups.meshes_of(swap_col)
+    meshes = swap_meshes(swap_col)
     issues = validate.validate_meshes(meshes, names, max_influences)
     if hero is not None:
         hero_arm = groups.armature_of(hero)
@@ -739,13 +751,14 @@ def export_build(mod_dir, ship, out_dir):
 
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
-              cloth_collision=False, export_dir="", wide_chains=False):
+              cloth_collision=False, export_dir="", cloth_sheets=False, wide_chains=False):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
     ``keep_shape``: the model keeps its own proportions in game (``core.proportions``).
     ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs.
-    ``wide_chains``: tails, ribbons and accessories get a width that keeps them from twisting.
+    ``cloth_sheets``: skirts and coats are simulated as one surface (``core.cloth_proxy``); ``wide_chains``: tails,
+    ribbons and accessories get a width that keeps them from twisting.
     ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``)."""
     from ..core.pipeline import compile as s2compile
     from ..core.pipeline import package, paths, vmdl
@@ -772,7 +785,7 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         res.mod_dir = mod_dir
         res.addon = "%s%s_%s" % (ADDON_PREFIX, code, slug)
         s2compile.check_addon_name(res.addon)
-        meshes = groups.meshes_of(swap_col)
+        meshes = swap_meshes(swap_col)
         if not meshes:
             raise WorkflowError("%s contains no meshes." % swap_col.name)
         src_doc = vmdl.load(info["vmdl"])
@@ -808,7 +821,8 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                                                                                          "; ".join(errs[:8])))
 
         _step(progress, 0.12, "Exporting meshes to DMX")
-        scene = exporter.export_scene(meshes)
+        own_proxies = [m for m in groups.meshes_of(swap_col) if physics.is_proxy(m)]
+        scene = exporter.export_scene(meshes + own_proxies)
         for w in getattr(scene, "warnings", []):
             say("export warning: " + w)
         twins = []
@@ -826,6 +840,22 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                 twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra,
                                                      native_cloth=vmdl.cloth_joint_names(src_doc, info["hero_dir"]))
                 say("keep shape: %d bones follow the hero's animation at the model's own proportions" % len(twins))
+        own_proxies, scene.meshes[len(meshes):] = scene.meshes[len(meshes):], []
+        arms = []
+        for m in meshes:
+            a = groups.mesh_armature(m)
+            if a is not None and a not in arms:
+                arms.append(a)
+        proxies, proxied = [], set()
+        for a in arms[:1]:
+            for mesh, chains, back_solve in physics.cloth_proxies(scene, a, own_proxies, cloth_sheets,
+                                                                  physics_stiffness, cloth_collision):
+                rel = "%s/%s_%s_cloth%d.dmx" % (os.path.dirname(vmdl_rel), code, slug, len(proxies))
+                proxies.append(("%s_cloth%d" % (slug, len(proxies)), rel, mesh, back_solve))
+                proxied.update(chains)
+                if not back_solve and not any("cloth_enable" in m.vertex_floats for m in scene.meshes):
+                    say("WARNING: the cloth proxy %s moves nothing: weight it to physics bones, or paint "
+                        "cloth_enable on the model too" % mesh.name)
         dmx_path = os.path.join(mod_dir, *dmx_rel.split("/"))
         os.makedirs(os.path.dirname(dmx_path), exist_ok=True)
         dmx_model.save_scene(scene, dmx_path)
@@ -849,21 +879,22 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
             rm += [n] + vmdl.lod_variants(doc, n)
         if rm:
             vmdl.remove_render_meshes(doc, rm)
-        arms = []
-        for m in meshes:
-            a = groups.mesh_armature(m)
-            if a is not None and a not in arms:
-                arms.append(a)
         stale = vmdl.remove_stale_proxies(doc, mod_dir, [dmx_rel])
         if stale:
             say("removed the hero's own cloth: " + ", ".join(stale))
+        for name, rel, mesh, back_solve in proxies:
+            from ..core import cloth_proxy
+            dmx_model.save_scene(cloth_proxy.proxy_scene(mesh, scene.skeleton),
+                                 os.path.join(mod_dir, *rel.split("/")))
+            vmdl.add_cloth_proxy(doc, name, rel, back_solve)
+            say("cloth proxy %s: %d vertices" % (name, len(mesh.positions)))
         for t in twins:
             vmdl.add_orient_constraint(doc, t.name, t.source, t.position, S.quat_to_euler(t.rotation))
         for a in arms:
             if physics.extra_bones(a):
                 res.physics = physics.write_vmdl(doc, a, meshes, jiggle_mode=jiggle_mode,
                                                  stiffness=physics_stiffness, capsules=cloth_collision,
-                                                 twins=twins, wide=wide_chains, log=say)
+                                                 twins=twins, proxied=proxied, wide=wide_chains, log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
 

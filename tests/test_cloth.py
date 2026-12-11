@@ -1,6 +1,7 @@
 """Cloth proxies: reading them back, what they drive, removing the ones a swap no longer needs."""
 import math
 
+from source2_tools.core import cloth_proxy as CP
 from source2_tools.core import physics as P
 from source2_tools.core import scene as S
 from source2_tools.core.formats import dmx_model, kv3
@@ -88,3 +89,97 @@ def test_wide_chains():
     assert "extrude_sides" not in P.joint_params(chains[0])[0]
     _sk, chains = skirt(n=1, kind="hair")
     assert "extrude_sides" not in P.joint_params(chains[0], wide=True)[0]
+
+
+def _edges(mesh):
+    out = {}
+    for f in mesh.faces:
+        for k in range(len(f)):
+            e = frozenset((f[k], f[k - 1]))
+            out[e] = out.get(e, 0) + 1
+    return out
+
+
+def test_skirt_becomes_one_closed_sheet():
+    sk, chains = skirt()
+    (mesh, names), = CP.build(chains, sk)
+    assert names == [c.name for c in chains]
+    assert len(mesh.faces) == 8 * 2 * 3 and not mesh.validate()
+    assert max(_edges(mesh).values()) == 2                    # manifold
+    assert sum(v == 1 for v in _edges(mesh).values()) == 2 * 16      # open only at the waist and the hem
+    maps = mesh.vertex_floats
+    assert set(maps["cloth_enable"]) == {1.0}
+    tops = [i for i, g in enumerate(maps["cloth_goal_strength_v2"]) if g == 1.0]
+    assert len(tops) == 16
+    firsts = {i for i, b in enumerate(sk.bones) if b.name.endswith("_0")}
+    assert all({b for b, _w in mesh.weights[i]} <= firsts for i in tops)
+    assert all(abs(sum(w for _b, w in vw) - 1.0) < 1e-9 for vw in mesh.weights)
+    ends = {i for i, b in enumerate(sk.bones) if b.name.endswith("_3")}
+    assert not any(b in ends for vw in mesh.weights for b, _w in vw)
+
+
+def test_half_skirt_stays_open():
+    sk, chains = skirt(n=5, arc=math.radians(150))
+    (mesh, _names), = CP.build(chains, sk)
+    assert len(mesh.faces) == 4 * 2 * 3
+
+
+def test_layers_are_separate_sheets():
+    sk, inner = skirt(radius=6.0)
+    sk, outer = skirt(radius=12.0, prefix="outer", sk=sk)
+    got = CP.build(inner + outer, sk)
+    assert sorted(len(n) for _m, n in got) == [8, 8]
+
+
+def test_uneven_chains_and_lone_chains():
+    sk, long = skirt(n=2, links=4, arc=0.6)
+    (mesh, _n), = CP.build(long, sk)
+    long[1].joints = long[1].joints[:3]
+    (mesh, _n), = CP.build(long, sk)
+    assert not mesh.validate() and all(len(set(f)) == len(f) >= 3 for f in mesh.faces)
+    assert CP.build(long[:1], sk) == []
+    sk, hair = skirt(kind="hair")
+    assert CP.build(hair, sk) == []
+
+
+def test_add_cloth_proxy():
+    doc = _doc()
+    vmdl.add_cloth_proxy(doc, "mine", "models\\a\\p.dmx")
+    vmdl.add_cloth_proxy(doc, "mine", "models\\a\\p.dmx")
+    assert [(n["name"], n["filename"]) for n in vmdl.list_cloth_proxies(doc)] == [
+        ("proxy", "proxy.dmx"), ("mine", "models/a/p.dmx")]
+
+
+def test_every_bone_sits_on_its_own_row():
+    """The solver puts a bone on the cloth vertex that follows it most."""
+    sk, chains = skirt()
+    (mesh, _names), = CP.build(chains, sk)
+    world = [w[0] for w in sk.world_transforms()]
+    for ch in chains:
+        for j in ch.joints[:-2]:
+            b = sk.index(j.name)
+            near = max(range(len(mesh.positions)), key=lambda i: dict(mesh.weights[i]).get(b, 0.0))
+            assert math.dist(mesh.positions[near], world[b]) < 1e-6, j.name
+
+
+def test_sheet_and_chain_share_their_settings():
+    _sk, chains = skirt()
+    joint = P.joint_params(chains[0], collide=True)[1]
+    first = CP.cloth_maps("skirt", collide=True)(0.0, 5.0)
+    assert first["cloth_goal_strength_v2"] == joint["goal_strength"]
+    assert first["cloth_goal_damping"] == joint["goal_damping"]
+    assert first["cloth_collision_radius"] == joint["collision_radius"]
+
+
+def test_cloth_never_drives_the_body():
+    """Any bone a simulated vertex follows is taken over by the solver: never one of the body's."""
+    sk, chains = skirt()
+    (mesh, _names), = CP.build(chains, sk)
+    assert all(sk.bones[b].name != "pelvis" for e, vw in zip(mesh.vertex_floats["cloth_enable"], mesh.weights)
+               for b, _w in vw if e > 0.0)
+    own = S.Mesh("own", weights=[[(0, 1.0)], [(0, 0.6), (1, 0.4)], [(0, 1.0)]],
+                 vertex_floats={k: [v] * 3 for k, v in CP.HELD.items()})
+    own.vertex_floats["cloth_enable"] = [0.0, 1.0, 1.0]
+    CP.free_body(own, {1})
+    assert own.weights[:2] == [[(0, 1.0)], [(1, 1.0)]]
+    assert own.vertex_floats["cloth_enable"] == [0.0, 1.0, 0.0]

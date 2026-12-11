@@ -13,8 +13,8 @@ from . import state
 def _check_meshes(context):
     """Meshes to check: the swap, else the custom model, else the selection."""
     for col in (state.swap(False), state.custom(False)):
-        if col is not None and groups.meshes_of(col):
-            return groups.meshes_of(col)
+        if col is not None and hw.swap_meshes(col):
+            return hw.swap_meshes(col)
     sel = state.selected_meshes(context)
     if not sel:
         raise state.UserError("Nothing to check: import and bind your model first, or select meshes.")

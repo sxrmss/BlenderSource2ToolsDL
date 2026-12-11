@@ -255,6 +255,23 @@ def list_cloth_proxies(doc: Document) -> List[dict]:
     return [n for n in kv3.walk(doc) if n.get("_class") == "ClothProxyMeshFile"]
 
 
+def add_cloth_proxy(doc: Document, name: str, filename: str, back_solve: bool = True) -> dict:
+    """Add (or replace) a cloth proxy mesh.  ``back_solve``: it moves the joints it is skinned to; otherwise it
+    gets bones of its own, which the render meshes painted with ``cloth_enable`` follow."""
+    lst = find_list(doc, "ClothProxyMeshList")
+    if lst is None:
+        lst = {"_class": "ClothProxyMeshList", "children": []}
+        _root_children(doc).append(lst)
+    softbody(doc)
+    lst["children"][:] = [c for c in lst["children"] if c.get("name") != name]
+    node = {"_class": "ClothProxyMeshFile", "name": name, "filename": filename.replace("\\", "/"),
+            "import_scale": 1.0, "back_solve_joints": back_solve, "back_solve_joints_drive_meshes": back_solve,
+            "flex_cloth_borders": False, "add_bones_to_render_mesh": not back_solve,
+            "back_solve_influence_threshold": 0.05}
+    lst["children"].append(node)
+    return node
+
+
 def proxy_joints(node: dict, content_dir: str):
     """Names of the joints a back-solving ``ClothProxyMeshFile`` drives: those its simulated vertices follow."""
     from ..formats import dmx_model

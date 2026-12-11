@@ -24,6 +24,7 @@ from __future__ import annotations
 import bpy
 from mathutils import Matrix, Vector
 
+from ..core import cloth_proxy as CP
 from ..core import physics as P
 from ..core import scene as S
 from . import convert, exporter, groups, rig, skin_tools
@@ -35,6 +36,7 @@ PROP_SIM = "s2_phys_sim"
 PROP_END = "s2_phys_end"
 PROP_SRC = "s2_phys_src"
 PROP_STIFF = "s2_phys_stiffness"      # on the armature object: {kind: multiplier} as JSON (optional)
+PROP_PROXY = "s2_cloth_proxy"         # on a mesh object: it is a cloth proxy, not part of the model
 PROP_DEFAULT = "s2_default"           # same key as skeleton_fit.PROP_DEFAULT (no import cycle)
 CAPSULE_BONES = ("leg_upper_L", "leg_upper_R", "leg_lower_L", "leg_lower_R")
 JIGGLE_MODES = ("chain", "jiggle")
@@ -44,7 +46,8 @@ CHAIN_LENGTH = {"hair": 0.17, "skirt": 0.25, "coat": 0.4, "sleeve": 0.12, "ribbo
 DEFAULT_HEIGHT = 1.8
 
 __all__ = ["detect", "add_to_fit", "smooth_weights", "chains_of", "is_extra", "extra_bones", "hero_bones", "remove_chains",
-           "tag_chain", "untag", "add_chain", "chain_length", "model_height", "body_capsules", "write_vmdl", "summary",
+           "tag_chain", "untag", "add_chain", "chain_length", "model_height", "body_capsules", "cloth_proxies", "is_proxy", "set_proxy",
+           "write_vmdl", "summary",
            "PROP_EXTRA", "PROP_CHAIN", "PROP_KIND", "PROP_SIM", "PROP_END"]
 
 
@@ -513,14 +516,98 @@ def body_capsules(fit_arm, meshes, bones=CAPSULE_BONES, percentile=0.6):
     return out
 
 
+# --------------------------------------------------------------------------- cloth proxies
+def is_proxy(obj) -> bool:
+    return bool(obj.get(PROP_PROXY))
+
+
+def set_proxy(obj, on=True, donors=()):
+    """Make ``obj`` a cloth proxy of the swap (or a plain mesh again).  Without weights of its own it takes the
+    ones of the closest mesh of ``donors``."""
+    if not on:
+        if PROP_PROXY in obj:
+            del obj[PROP_PROXY]
+        obj.display_type = "TEXTURED"
+        return
+    donors = [d for d in donors if d is not obj and not is_proxy(d) and groups.mesh_armature(d) is not None]
+    arm = groups.mesh_armature(donors[0]) if donors else None
+    if groups.mesh_armature(obj) is None or not any(g.name in groups.mesh_armature(obj).data.bones
+                                                    for g in obj.vertex_groups):
+        if arm is None:
+            raise PhysicsError("BIND the model first: the proxy takes its weights.")
+        maps = {g.name: [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices]
+                for g in obj.vertex_groups if g.name.startswith("cloth_")}
+
+        def distance(d):
+            pts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            inv = d.matrix_world.inverted()
+            return sum((inv @ p - d.closest_point_on_mesh(inv @ p)[1]).length for p in pts)
+
+        skin_tools.transfer_weights_closest(min(donors, key=distance), obj)
+        for name, vals in maps.items():
+            vg = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+            for i, w in enumerate(vals):
+                vg.add([i], w, "REPLACE")
+    obj[PROP_PROXY] = 1
+    obj.display_type = "WIRE"
+    obj.hide_render = True
+
+
+def _paint_default(mesh, names, chain_of, stiffness, collide):
+    """Cloth maps for a hand-made proxy whose maps were not all painted: simulate what hangs on physics bones."""
+    enable = mesh.vertex_floats.get("cloth_enable")
+    if enable is None:
+        enable = [1.0 if sum(w for b, w in vw if names[b] in chain_of) >= 0.5 else 0.0 for vw in mesh.weights]
+    votes = {}
+    for vw in mesh.weights:
+        for b, w in vw:
+            if names[b] in chain_of:
+                k = chain_of[names[b]].kind
+                votes[k] = votes.get(k, 0.0) + w
+    kind = max(votes, key=votes.get) if votes else "skirt"
+    maps = CP.cloth_maps(kind, stiffness.get(kind, 1.0), collide)
+    zs = [p[2] for p, e in zip(mesh.positions, enable) if e > 0.0] or [0.0]
+    top, span = max(zs), max(max(zs) - min(zs), 1e-6)
+    made = {k: [] for k in CP.FIXED}
+    for p, e in zip(mesh.positions, enable):
+        vals = maps((top - p[2]) / span, top - p[2]) if e > 0.0 else CP.FIXED
+        for k in made:
+            made[k].append(vals[k])
+    made["cloth_enable"] = enable
+    made.update(mesh.vertex_floats)
+    mesh.vertex_floats = made
+
+
+def cloth_proxies(scene, fit_arm, own=(), generate=True, stiffness=None, collide=False):
+    """``[(proxy mesh, names of the chains it replaces, back_solve)]`` for the exported ``scene``.  ``own``: the
+    hand-made proxies (exported like the model's meshes); ``generate``: make one of every other skirt or coat."""
+    chains = chains_of(fit_arm)
+    names = [b.name for b in scene.skeleton.bones]
+    chain_of = {j.name: c for c in chains for j in c.joints if not j.end}
+    out, done = [], set()
+    for mesh in own:
+        _paint_default(mesh, names, chain_of, stiffness or {}, collide)
+        driven = {chain_of[names[b]].name for e, vw in zip(mesh.vertex_floats["cloth_enable"], mesh.weights)
+                  for b, w in vw if e > 0.0 and w >= 0.05 and names[b] in chain_of}
+        CP.finish(mesh)
+        if driven:
+            CP.free_body(mesh, {i for i, n in enumerate(names) if n in chain_of})
+        out.append((mesh, sorted(driven), bool(driven)))
+        done |= driven
+    if generate:
+        rest = [c for c in chains if c.name not in done]
+        out += [(m, n, True) for m, n in CP.build(rest, scene.skeleton, stiffness, collide)]
+    return out
+
+
 # --------------------------------------------------------------------------- vmdl
 def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, capsules=False, log=None,
-               twins=None, wide=False):
+               twins=None, proxied=(), wide=False):
     """Write the chains stored on ``fit_arm`` into a hero vmdl document: one ``ClothChain`` per chain
     (``jiggle_mode="jiggle"`` writes ``JiggleBone`` nodes for the jiggle kinds instead).  ``capsules`` also writes
     collision capsules around the model's legs (replacing the hero's own, which fit the hero) and lets skirts
-    and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``wide``: give tails,
-    ribbons and accessories a width.  Returns dict(chains, jiggle, capsules, bones)."""
+    and coats collide with them.  ``twins``: ``core.proportions`` twins, when the model keeps its proportions.  ``stiffness``: {kind: multiplier}.  ``proxied``: chains left out because a
+    cloth proxy drives their bones; ``wide``: give tails, ribbons and accessories a width.  Returns dict(chains, jiggle, capsules, bones)."""
     from ..core.pipeline import vmdl
     stiffness = stiffness or {}
     res = {"chains": 0, "jiggle": 0, "capsules": 0, "bones": 0}
@@ -529,6 +616,8 @@ def write_vmdl(doc, fit_arm, meshes=None, jiggle_mode="chain", stiffness=None, c
         real = [j for j in ch.joints if not j.end]
         res["bones"] += len(ch.joints)
         k = stiffness.get(ch.kind, 1.0)
+        if ch.name in proxied:
+            continue
         if jiggle_mode == "jiggle" and ch.kind in P.JIGGLE_KINDS and len(real) == 1:
             tip = ch.joints[1].pos if len(ch.joints) > 1 else ch.joints[0].pos
             ln = sum((a - b) ** 2 for a, b in zip(tip, ch.joints[0].pos)) ** 0.5

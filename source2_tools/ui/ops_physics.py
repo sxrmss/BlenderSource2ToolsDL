@@ -149,5 +149,33 @@ class SOURCE2_OT_hide_part(bpy.types.Operator):
         return state.run(self, "Hide part", go)
 
 
-CLASSES = (SOURCE2_OT_physics_smooth, SOURCE2_OT_hide_part, SOURCE2_OT_physics_detect, SOURCE2_OT_physics_add, SOURCE2_OT_physics_tag, SOURCE2_OT_physics_rigid,
+class SOURCE2_OT_cloth_proxy(bpy.types.Operator):
+    """Use the selected mesh as the cloth: a simple sheet that is simulated in place of the skirt or coat it
+    covers. It takes the model's weights if it has none. Run it again to make it a normal mesh"""
+    bl_idname = "source2.cloth_proxy"
+    bl_label = "Use selected as cloth sheet"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        def go():
+            sel = state.selected_meshes(context)
+            sw = state.swap()
+            mine = hw.swap_meshes(sw)
+            if not sel:
+                raise state.UserError("Select the mesh to simulate (after BIND).")
+            if all(m in mine for m in sel) and len(sel) == len(mine):
+                raise state.UserError("That's your whole model: select only the simple cloth mesh.")
+            _object_mode()
+            off = all(physics.is_proxy(m) for m in sel)
+            for m in sel:
+                try:
+                    physics.set_proxy(m, not off, mine)
+                except physics.PhysicsError as e:
+                    raise state.UserError(str(e))
+                groups.link(m, sw)
+            return "%d mesh(es) %s" % (len(sel), "are normal meshes again" if off else "now simulate the cloth")
+        return state.run(self, "Cloth", go)
+
+
+CLASSES = (SOURCE2_OT_cloth_proxy, SOURCE2_OT_physics_smooth, SOURCE2_OT_hide_part, SOURCE2_OT_physics_detect, SOURCE2_OT_physics_add, SOURCE2_OT_physics_tag, SOURCE2_OT_physics_rigid,
            SOURCE2_OT_physics_remove)
