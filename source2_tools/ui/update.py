@@ -1,4 +1,4 @@
-"""Updates from GitHub releases: a quiet daily check at startup, a prompt, and an install through Blender's own
+"""Updates from GitHub releases: a quiet check at startup, a prompt, and an install through Blender's own
 extension installer (so the update replaces this extension cleanly).
 
 The network work runs on a thread; results come back through ``bpy.app.timers`` on the main thread.
@@ -40,9 +40,10 @@ def _tag_redraw():
                 a.tag_redraw()
 
 
-def _record_check():
+def _record_prompt(rel):
     st = state.settings()
-    st.set("update_last_check", time.time())
+    st.set("update_prompted", rel["version"])
+    st.set("update_last_prompt", time.time())
     try:
         st.save()
     except OSError:
@@ -71,17 +72,20 @@ def check_async(manual=False):
         if t.is_alive():
             return 0.5
         STATE["checking"] = False
-        _record_check()
         if "err" in box:
-            STATE["message"] = "Update check failed: %s" % box["err"]
-            print("[Source2] " + STATE["message"])
+            msg = "Update check failed: %s" % box["err"]
+            print("[Source2] " + msg)
+            if manual:                              # being offline is no news at startup
+                STATE["message"] = msg
         else:
             rel = box.get("rel")
             st = state.settings()
             if updater.wants(rel, st, manual=manual):
                 STATE["release"] = rel
                 STATE["message"] = "Source2 Tools %s is out (you have %s)." % (rel["version"], __version__)
-                _popup()
+                if manual or updater.should_prompt(rel, st):
+                    _record_prompt(rel)
+                    _popup()
             elif manual:
                 STATE["message"] = "You're on the latest version (%s)." % __version__
         _tag_redraw()
@@ -100,10 +104,10 @@ def _popup():
 
 
 def check_on_startup():
-    """Registered from ``register()``: one check a day for installed copies (not in background / git checkouts)."""
+    """Registered from ``register()``: one check per start for installed copies (not in background / git checkouts)."""
     if bpy.app.background or os.environ.get("S2_NO_UPDATE_CHECK") or updater.is_dev_checkout():
         return
-    if not updater.should_check(state.settings()):
+    if not state.settings().get("update_check", True):
         return
 
     def later():

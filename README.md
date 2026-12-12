@@ -28,10 +28,10 @@ To remove it: **Edit → Preferences → Add-ons**, find *Source2 Tools for Dead
 
 ### Updates
 
-The add-on keeps itself up to date. Once a day, when Blender starts, it quietly checks for a new version. If there
-is one, it asks: **Update now**, see what's new, or skip that version. After updating, restart Blender.
+The add-on keeps itself up to date. Each time Blender starts, it quietly checks for a new version. If there is
+one, it asks (at most once a day): **Update now**, see what's new, or skip that version. After updating, restart Blender.
 
-Want to check yourself? **Source2 tab → Settings → Check for updates**. To turn the daily check off, untick
+Want to check yourself? **Source2 tab → Settings → Check for updates**. To turn the automatic check off, untick
 *Check for updates when Blender starts* in the same place.
 
 ---

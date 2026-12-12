@@ -26,7 +26,7 @@ from .paths import MODULE_ROOT
 
 GITHUB_REPO = "sxrmss/deadlock_blender"
 ASSET_RE = re.compile(r"^Source2Tools_Blender_v[\w.\-]+\.zip$", re.I)
-CHECK_INTERVAL = 24 * 3600
+PROMPT_INTERVAL = 24 * 3600
 USER_AGENT = "Source2Tools-Blender-updater"
 SKIP_DIRS = {"__pycache__"}
 
@@ -217,15 +217,15 @@ def apply_update(zip_path: str, module_root: str = MODULE_ROOT) -> str:
 
 
 # --------------------------------------------------------------------------- startup check bookkeeping
-def should_check(settings, now: Optional[float] = None) -> bool:
-    """Automatic checks: on unless turned off, at most once a day."""
-    if not settings.get("update_check", True):
-        return False
+def should_prompt(rel: Dict, settings, now: Optional[float] = None) -> bool:
+    """Open the window about ``rel``?  Once a day per version: it's checked on every start."""
+    if rel["version"] != settings.get("update_prompted", ""):
+        return True
     try:
-        last = float(settings.get("update_last_check") or 0)
+        last = float(settings.get("update_last_prompt") or 0)
     except (TypeError, ValueError):
         last = 0.0
-    return (time.time() if now is None else now) - last >= CHECK_INTERVAL
+    return not 0 <= (time.time() if now is None else now) - last < PROMPT_INTERVAL
 
 
 def wants(rel: Optional[Dict], settings, manual: bool = False) -> bool:
@@ -234,4 +234,4 @@ def wants(rel: Optional[Dict], settings, manual: bool = False) -> bool:
 
 
 __all__ = ["GITHUB_REPO", "UpdateError", "parse_version", "is_newer", "latest_release", "check", "download",
-           "is_dev_checkout", "find_module", "module_version", "apply_update", "should_check", "wants"]
+           "is_dev_checkout", "find_module", "module_version", "apply_update", "should_prompt", "wants"]
