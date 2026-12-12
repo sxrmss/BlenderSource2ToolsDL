@@ -1,4 +1,4 @@
 """DCC-neutral core shared with the Maya plug-in (synced by tools/sync_core.py; this file is not synced)."""
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 VERSION = __version__
 TOOL_NAME = "Source2 Tools"
